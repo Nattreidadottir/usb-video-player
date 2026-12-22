@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Usb3Video.Core.Analytics;
 using Usb3Video.Core.Contracts;
 using Usb3Video.Core.Models;
 using Usb3Video.Core.Services;
@@ -70,6 +71,28 @@ try
     using var gfx = GraphicsDeviceContext.Create(log);
     Check(gfx.AdapterName.Length > 0, "D3D11 hardware device created", gfx.AdapterName);
     using var presenter = new D3D11VideoPresenter(gfx, hwnd, BufferProfile.LowLatency, log);
+
+    // --- Native-resolution 512x512 centre-crop sampler (CPU path) ---
+    {
+        var cropObserver = new CropFrameObserver();
+        presenter.ResolutionIntervalMs = 100;
+        presenter.ResolutionObserver = cropObserver;
+        var synthetic = new byte[640 * 480 * 4];
+        for (var y = 0; y < 480; y++)
+            for (var x = 0; x < 640; x++)
+            {
+                var o = (y * 640 + x) * 4;
+                var v = (byte)((x * 3 + y * 5) & 0xFF);
+                synthetic[o] = v; synthetic[o + 1] = v; synthetic[o + 2] = v; synthetic[o + 3] = 255;
+            }
+        var renderedCrop = presenter.RenderCpu(synthetic, 640 * 4, new VideoFrameInfo(640, 480, FramePixelFormat.Bgra32));
+        Check(renderedCrop, "synthetic CPU frame rendered for crop sampler");
+        Check(cropObserver.Frame is not null && cropObserver.Width == 512 && cropObserver.Height == 512,
+            "native-resolution crop observer receives 512x512 frame", $"{cropObserver.Width}x{cropObserver.Height}");
+        Check(cropObserver.Frame is not null && cropObserver.Frame.Any(b => b != 0 && b != 255),
+            "native-resolution crop frame contains image data");
+        presenter.ResolutionObserver = null;
+    }
 
     CaptureRuntimeInfo? RunMode(string label, CaptureMode mode, DecoderPreference decoder, FramePixelFormat expectedFormat,
         int waitMs, int minFrames, bool? expectHardware = null, string? expectedDecoderContains = null, int timeoutMs = 20000)
@@ -213,6 +236,20 @@ static extern bool DestroyWindow(IntPtr hwnd);
 [DllImport("user32.dll")]
 [return: MarshalAs(UnmanagedType.Bool)]
 static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+sealed class CropFrameObserver : IVideoFrameObserver
+{
+    public byte[]? Frame { get; private set; }
+    public int Width { get; private set; }
+    public int Height { get; private set; }
+
+    public void OnSampledFrame(ReadOnlySpan<byte> bgra, int width, int height, double timestampSeconds)
+    {
+        Width = width;
+        Height = height;
+        Frame = bgra.ToArray();
+    }
+}
 
 sealed class ConsoleLog : IAppLog
 {

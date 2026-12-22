@@ -2,7 +2,7 @@
 
 USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用来显示 **USB 采集卡、视频采集盒、摄像机、摄像头** 等视频输入设备的画面并播放其音频。已针对常见 USB 采集卡完成实机验证；其他品牌与型号的采集卡、摄像机作为**实验性功能**支持。软件不依赖浏览器或网页技术，是原生 Windows 桌面程序。
 
-- **当前版本**：`0.2.3-beta`
+- **当前版本**：`0.2.4-beta`
 - **系统要求**：64 位 Windows 10（1903 及以上）或 Windows 11，支持 Direct3D 11 的显卡
 - **图形 / 媒体栈**：C# / .NET 8、WPF（仅窗口与菜单外壳）、Media Foundation、Direct3D 11、WASAPI、LibVLC 3（本地视频与待机视频）
 
@@ -19,6 +19,7 @@ USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用
 | 硬件解码 | 默认优先 GPU 硬件解码（H.264 / HEVC / MJPEG 等），不可用时自动回退软件解码；也可手动选择仅软件解码 |
 | 音频回放 | 采集设备音频经 WASAPI 实时采集并输出到所选播放设备；支持自动匹配或手动选择输入、输出设备、音量与缓冲 |
 | 帧率监测（测试版） | 基于逐帧比较统计实际输出 FPS、帧时间、重复帧、撕裂帧，并可显示点击穿透的屏幕叠加层 HUD |
+| 原生分辨率分析（实验性） | 在帧率 HUD 与菜单中显示游戏画面的估计原生渲染分辨率（如 `≈ 2560×1440`），基于重采样一致性分析；对 TAAU / FSR / 棋盘渲染等仅作参考 |
 | 本地视频播放 | 通过右键菜单手动选择本地视频文件播放（LibVLC，支持硬件直出或软件解码），不关联系统文件类型 |
 | 无信号待机画面 | 采集设备无信号时显示内置待机画面，也可自定义图片 / GIF / 循环视频并保留历史画廊 |
 | 防息屏 | 采集到有效信号或播放本地视频期间，阻止系统休眠与显示器关闭 |
@@ -108,17 +109,24 @@ USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用
 - HUD 只在采集模式、有有效信号、未显示待机且未打开菜单/设置时显示；本地文件、待机、无信号、最小化时自动隐藏。
 - 已知限制：这是对采集卡输出画面的软件估算，不是主机内部渲染计数器；画面完全静止时显示“画面静止”并暂停统计。
 
+### 原生分辨率分析（实验性，与 HUD 一起显示）
+
+在帧率监测菜单中可开关 `分析游戏原生分辨率（实验性）`（默认开启）。分析器每约 0.7 秒从采集画面中心取一块 **512×512 原生像素**区域，依次缩放到常见渲染分辨率候选（720p / 900p / 1080p / 1260p / 1440p / 1620p / 1800p / 2160p 等）再放大回原尺寸，比较重建误差曲线：低于真实内部分辨率时误差快速下降，达到后进入平台期，平台出现的拐点即作为估计值。
+
+- 帧率 HUD（简约 / 紧凑 / 标准卡片 / 详细数据）与右键菜单会同步显示 `原生分辨率 ≈ 1920×1080（实验性估计 · 置信度 中）` 一类读数；画面过于平滑时显示“细节不足”，不给出猜测值。
+- **重要限制**：这是“有效分辨率”的启发式估计，不是主机内部渲染目标的真实读数。TAAU、FSR、DLSS、棋盘渲染等时间重建技术会合成高频细节，可能使估计值偏高；天然柔和的画面、景深/模糊、低纹理场景可能使估计值偏低。结果仅供技术参考，详细原理与研究依据见 `docs/NATIVE_RESOLUTION.md`。
+
 ---
 
 ## 下载与安装
 
-前往 GitHub Releases 下载最新 `0.2.3-beta`：
+前往 GitHub Releases 下载最新 `0.2.4-beta`：
 
 | 形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 解压即用 | `UsbVideoPlayer-win-x64-v0.2.3-beta.zip` | 解压后直接运行 `UsbVideoPlayer.exe`，无需安装 .NET 或 VLC；请保持同目录的 `libvlc\` 与 `Assets\` 完整 |
-| 安装包 | `UsbVideoPlayer-Setup-v0.2.3-beta.exe` | 中文安装向导，自动检测并按需安装 .NET 8 Desktop Runtime；包含开始菜单/桌面快捷方式 |
-| 文件夹版 | `UsbVideoPlayer-0.2.3-beta\` 或对应 zip | 框架依赖版，体积较小；需要系统已安装 64 位 .NET 8 Desktop Runtime |
+| 解压即用 | `UsbVideoPlayer-win-x64-v0.2.4-beta.zip` | 解压后直接运行 `UsbVideoPlayer.exe`，无需安装 .NET 或 VLC；请保持同目录的 `libvlc\` 与 `Assets\` 完整 |
+| 安装包 | `UsbVideoPlayer-Setup-v0.2.4-beta.exe` | 中文安装向导，自动检测并按需安装 .NET 8 Desktop Runtime；包含开始菜单/桌面快捷方式 |
+| 文件夹版 | `UsbVideoPlayer-0.2.4-beta\` 或对应 zip | 框架依赖版，体积较小；需要系统已安装 64 位 .NET 8 Desktop Runtime |
 
 > 本软件未做代码签名，首次运行可能出现 Windows SmartScreen 提示，请选择“更多信息 → 仍要运行”。请不要删除 `libvlc\win-x64\plugins\plugins.dat`，它是 LibVLC 插件索引缓存，可避免首次本地播放时长时间扫描插件。
 
@@ -143,7 +151,7 @@ USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用
 
 ```powershell
 # 编译 + 测试 + 生成单文件版/文件夹版（有 Inno Setup 时一并生成安装包）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1 -Version 0.2.3-beta
+powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1 -Version 0.2.4-beta
 
 # 仅编译并运行单元测试（跳过真实硬件测试）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipHardwareTests
@@ -151,7 +159,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipHardwareTes
 
 - `publish.ps1` 输出：`dist\UsbVideoPlayer.exe` 与 `dist\UsbVideoPlayer-win-x64-v<版本>.zip`、`dist-framework-dependent\UsbVideoPlayer-<版本>\` 及压缩包、`installers\UsbVideoPlayer-Setup-v<版本>.exe`。
 - 测试项目：`tests\CoreTests`（配置与纯逻辑）、`tests\AnalyticsTests`（帧率与信号检测）、`tests\MediaTests`（真实采集卡回归）；另有 `tools\AudioTest`、`tools\FilePlaybackTest` 等工具。
-- 详细架构与参数说明见 `docs\ARCHITECTURE.md`、`docs\CONFIGURATION.md`、`docs\FRAME_RATE.md`。
+- 详细架构与参数说明见 `docs\ARCHITECTURE.md`、`docs\CONFIGURATION.md`、`docs\FRAME_RATE.md`，原生分辨率分析的调研与限制见 `docs\NATIVE_RESOLUTION.md`。
 
 ---
 
@@ -161,6 +169,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipHardwareTes
 - “无信号”是依据采集画面（严格全黑或无帧）判断，不是 HDMI 协议层探测；游戏暂停黑屏/纯色加载画面可能触发待机，可勾选“始终显示采集画面（不进入待机）”或调整 `standby.blankThresholdSeconds`。
 - 本地视频使用 LibVLC 播放；硬件直出时蓝色缩放拉柄叠加层会被画面覆盖，但右键菜单、拖动与等比缩放仍可用，退出本地播放后恢复。
 - 帧率监测为软件估算，无法测量高于采集帧率的帧率；静止画面不更新统计。
+- 原生分辨率分析为实验性的“有效分辨率”估计，无法识别 TAAU / FSR / DLSS 等重建技术的真实内部渲染分辨率，也无法准确区分棋盘渲染；画面过于平滑或模糊时只会提示“细节不足”，具体限制见 `docs/NATIVE_RESOLUTION.md`。
 - 信号信息提示中的“码率”优先采用驱动上报的平均码率；驱动未上报时为解码后帧数据率的估算值（以 `≈` 标示），不等同于压缩码流码率。
 - 尚未实现单实例唤醒；未做代码签名；混合 DPI / 多显示器仅完成常规场景验证。
 

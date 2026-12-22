@@ -1,3 +1,4 @@
+using Usb3Video.Core.Analytics;
 using Usb3Video.Core.Models;
 using Usb3Video.Core.Services;
 
@@ -167,6 +168,22 @@ Equal(SignalInfo.FormatBitrate(4_000), "4 Kbps", "bitrate integer Kbps");
 Equal(SignalInfo.FormatBitrate(null), "—", "missing bitrate placeholder");
 Equal(SignalInfo.FormatBitrate(0), "—", "zero bitrate placeholder");
 Equal(new SignalInfo().ResolutionLabel, "—", "missing resolution placeholder");
+
+// ---- Native resolution reading labels & settings ----
+{
+    var estimated = new NativeResolutionReading { HasEstimate = true, EstimatedWidth = 1920, EstimatedHeight = 1080, Confidence = 0.72, Samples = 3 };
+    Equal(estimated.EstimateLabel, "≈ 1920×1080", "native resolution estimate label");
+    Equal(estimated.ConfidenceLabel, "高", "native resolution high confidence label");
+    var output = new NativeResolutionReading { HasEstimate = true, IsOutputResolution = true, EstimatedWidth = 3840, EstimatedHeight = 2160, Confidence = 0.5, Samples = 4 };
+    Equal(output.EstimateLabel, "3840×2160", "native resolution output-resolution label");
+    Equal(output.ConfidenceLabel, "中", "native resolution medium confidence label");
+    var pending = new NativeResolutionReading { IsInsufficientDetail = true };
+    Equal(pending.EstimateLabel, "细节不足", "native resolution insufficient-detail label");
+    Check(AppSettings.CreateDefault().FrameRate.NativeResolutionEnabled, "native resolution analysis enabled by default");
+    var cloned = AppSettings.CreateDefault();
+    cloned.FrameRate.NativeResolutionEnabled = false;
+    Check(!cloned.Clone().FrameRate.NativeResolutionEnabled, "native resolution setting cloned");
+}
 
 var tempDir = Path.Combine(Path.GetTempPath(), "Usb3VideoCoreTests-" + Guid.NewGuid().ToString("N"));
 try

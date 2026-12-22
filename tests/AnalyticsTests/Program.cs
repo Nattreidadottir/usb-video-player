@@ -8,6 +8,7 @@ Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
 var harness = new TestHarness();
 FrameRateAnalyzerSuite.Run(harness);
 SignalDetectorSuite.Run(harness);
+NativeResolutionSuite.Run(harness);
 PerformanceSuite.Run(harness);
 
 Console.WriteLine();

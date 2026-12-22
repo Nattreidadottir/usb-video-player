@@ -4,11 +4,11 @@
 
 - 软件名称统一为 **USB Video Player**。
 - 对外发布的版本为 **测试版（Beta）**，始终包含帧率监测与屏幕叠加层 HUD（`Directory.Build.props` 无条件定义 `FRAME_RATE_BETA`）。
-- 版本号格式为 `0.x.y-beta`（预发布语义化版本），当前版本为 `0.2.3-beta`。
+- 版本号格式为 `0.x.y-beta`（预发布语义化版本），当前版本为 `0.2.4-beta`。
 
 ## 交付矩阵
 
-| 形态 | 当前版本 `0.2.3-beta` |
+| 形态 | 当前版本 `0.2.4-beta` |
 | --- | --- |
 | 解压即用版（自包含单文件） | `dist\UsbVideoPlayer.exe`、`dist\UsbVideoPlayer-win-x64-v<版本>.zip` |
 | 安装器（Inno Setup） | `installers\UsbVideoPlayer-Setup-v<版本>.exe` |
@@ -33,4 +33,4 @@
 
 ## 当前版本
 
-- **0.2.3-beta**（USB Video Player 测试版，含帧率监测与 HUD、信号信息提示卡片、其他品牌采集卡/摄像机实验性支持、音频输入手动选择）
+- **0.2.4-beta**（USB Video Player 测试版，含帧率监测与 HUD、实验性原生分辨率估计、信号信息提示卡片、其他品牌采集卡/摄像机实验性支持、音频输入手动选择）

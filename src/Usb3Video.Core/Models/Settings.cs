@@ -104,6 +104,9 @@ public sealed class FrameRateMonitorSettings
 
     /// <summary>Show the HUD over the capture picture (click-through, never shown over local playback/standby).</summary>
     public bool OverlayEnabled { get; set; } = true;
+
+    /// <summary>Experimental estimate of the game's native rendering resolution (shown with the HUD).</summary>
+    public bool NativeResolutionEnabled { get; set; } = true;
     public FrameRateOverlayPosition OverlayPosition { get; set; } = FrameRateOverlayPosition.TopLeft;
     public FrameRateOverlayLayout OverlayLayout { get; set; } = FrameRateOverlayLayout.Standard;
     public FrameRateOverlayChart OverlayChart { get; set; } = FrameRateOverlayChart.FrameTime;
@@ -164,6 +167,7 @@ public sealed class AppSettings
             WindowSeconds = FrameRate.WindowSeconds,
             Sensitivity = FrameRate.Sensitivity,
             OverlayEnabled = FrameRate.OverlayEnabled,
+            NativeResolutionEnabled = FrameRate.NativeResolutionEnabled,
             OverlayPosition = FrameRate.OverlayPosition,
             OverlayLayout = FrameRate.OverlayLayout,
             OverlayChart = FrameRate.OverlayChart,

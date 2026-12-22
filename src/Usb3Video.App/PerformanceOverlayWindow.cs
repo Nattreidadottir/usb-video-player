@@ -16,6 +16,7 @@ namespace Usb3Video.App;
 internal readonly record struct PerformanceOverlaySnapshot(
     AppSettings Settings,
     FrameRateReading Reading,
+    NativeResolutionReading NativeResolution,
     bool Visible);
 
 /// <summary>
@@ -61,6 +62,7 @@ internal sealed class PerformanceOverlayWindow : Window
     private TextBlock? _stateText;
     private TextBlock? _compactText;
     private TextBlock? _metricsText;
+    private TextBlock? _nativeResText;
     private TextBlock[]? _detailLines;
     private Ellipse? _dot;
     private OverlayChartView? _frameTimeChart;
@@ -194,7 +196,7 @@ internal sealed class PerformanceOverlayWindow : Window
             ApplyClickThroughStyles();
             _shownOnce = true;
         }
-        UpdateVisuals(snap.Reading, settings);
+        UpdateVisuals(snap.Reading, snap.NativeResolution, settings);
     }
 
     private void ApplyPlacement(FrameRateOverlayPosition position)
@@ -215,6 +217,7 @@ internal sealed class PerformanceOverlayWindow : Window
     private void BuildVisuals(FrameRateMonitorSettings settings)
     {
         _fpsNumber = null; _fpsUnit = null; _stateText = null; _compactText = null; _metricsText = null;
+        _nativeResText = null;
         _detailLines = null; _dot = null; _frameTimeChart = null; _fpsChart = null;
         var layout = settings.OverlayLayout;
         var chart = settings.OverlayChart;
@@ -255,6 +258,10 @@ internal sealed class PerformanceOverlayWindow : Window
                 _fpsUnit.VerticalAlignment = VerticalAlignment.Bottom;
                 _fpsUnit.Margin = new Thickness(0, 0, 0, 4);
                 row.Children.Add(_fpsUnit);
+                _nativeResText = MakeText("", 10, MutedBrush, UiFont, FontWeights.Normal);
+                _nativeResText.VerticalAlignment = VerticalAlignment.Center;
+                _nativeResText.Margin = new Thickness(10, 0, 2, 0);
+                row.Children.Add(_nativeResText);
                 outer.Child = row;
                 break;
             }
@@ -273,6 +280,10 @@ internal sealed class PerformanceOverlayWindow : Window
                 _compactText = MakeText("采样中…", 12, MutedBrush, UiFont, FontWeights.Normal);
                 _compactText.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(_compactText);
+                _nativeResText = MakeText("", 11, CyanBrush, UiFont, FontWeights.Normal);
+                _nativeResText.VerticalAlignment = VerticalAlignment.Center;
+                _nativeResText.Margin = new Thickness(10, 0, 2, 0);
+                row.Children.Add(_nativeResText);
                 if (chart != FrameRateOverlayChart.None)
                 {
                     var charts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -333,6 +344,9 @@ internal sealed class PerformanceOverlayWindow : Window
                     details.Children.Add(_detailLines[i]);
                 }
                 stack.Children.Add(details);
+                _nativeResText = MakeText("", 11, CyanBrush, MonoFont, FontWeights.Normal);
+                _nativeResText.Margin = new Thickness(0, 4, 0, 0);
+                stack.Children.Add(_nativeResText);
                 AddCharts(stack, chart, detailed: true);
                 outer.Child = stack;
                 break;
@@ -367,6 +381,9 @@ internal sealed class PerformanceOverlayWindow : Window
                 _metricsText = MakeText("帧时 — ms · P95 — ms · 重复 —% · 撕裂 —", 11, MutedBrush, UiFont, FontWeights.Normal);
                 _metricsText.Margin = new Thickness(0, 3, 0, 0);
                 stack.Children.Add(_metricsText);
+                _nativeResText = MakeText("", 11, CyanBrush, UiFont, FontWeights.Normal);
+                _nativeResText.Margin = new Thickness(0, 2, 0, 0);
+                stack.Children.Add(_nativeResText);
                 AddCharts(stack, chart, detailed: false);
                 outer.Child = stack;
                 break;
@@ -429,7 +446,7 @@ internal sealed class PerformanceOverlayWindow : Window
         }
     }
 
-    private void UpdateVisuals(FrameRateReading reading, FrameRateMonitorSettings settings)
+    private void UpdateVisuals(FrameRateReading reading, NativeResolutionReading native, FrameRateMonitorSettings settings)
     {
         var hasData = reading.HasEnoughData && !reading.IsStaticScene;
         var active = reading.HasEnoughData && !reading.IsStaticScene && reading.MeasuredFps > 0.05;
@@ -485,6 +502,19 @@ internal sealed class PerformanceOverlayWindow : Window
             }
         }
 
+        if (_nativeResText is not null)
+        {
+            if (!settings.NativeResolutionEnabled)
+            {
+                _nativeResText.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                _nativeResText.Visibility = Visibility.Visible;
+                _nativeResText.Text = FormatNativeResolution(native, settings.OverlayLayout);
+            }
+        }
+
         if (_frameTimeChart is not null)
         {
             _frameTimeChart.SetValue(reading.HasEnoughData ? $"{reading.LastFrameIntervalMs:0.0} ms" : "—");
@@ -498,6 +528,26 @@ internal sealed class PerformanceOverlayWindow : Window
             _fpsHistoryBuffer.AddRange(_fpsHistory);
             _fpsChart.Plot.SetSeries(_fpsHistoryBuffer, 70.0);
         }
+    }
+
+    private static string FormatNativeResolution(NativeResolutionReading native, FrameRateOverlayLayout layout)
+    {
+        if (!native.HasEstimate)
+        {
+            var pending = native.IsInsufficientDetail ? "细节不足" : "分析中…";
+            return layout == FrameRateOverlayLayout.Detailed ? $"原生分辨率  {pending}" : $"原生 {pending}";
+        }
+        var value = native.IsOutputResolution
+            ? $"{native.EstimatedWidth}×{native.EstimatedHeight}"
+            : $"≈ {native.EstimatedWidth}×{native.EstimatedHeight}";
+        return layout switch
+        {
+            FrameRateOverlayLayout.Minimal => $"原生 {value}",
+            FrameRateOverlayLayout.Compact => $"原生 {value}",
+            FrameRateOverlayLayout.Detailed =>
+                $"原生分辨率  {value}  ·  置信度 {native.ConfidenceLabel}  ·  {native.Samples} 帧  ·  实验性",
+            _ => $"原生分辨率  {value}（估计 · 置信度 {native.ConfidenceLabel} · 实验性）",
+        };
     }
 
     private static Ellipse MakeDot(double size = 6.5) => new()

@@ -22,14 +22,26 @@ internal static class Program
         {
             Enabled = true,
             OverlayEnabled = true,
+            NativeResolutionEnabled = true,
             OverlayPosition = options.Position,
             OverlayLayout = options.Layout,
             OverlayChart = options.Chart,
         };
         var appSettings = new AppSettings { FrameRate = settings };
         FrameRateReading reading = BuildReading(0);
+        NativeResolutionReading native = new()
+        {
+            HasEstimate = true,
+            OutputWidth = 3840,
+            OutputHeight = 2160,
+            EstimatedWidth = 2560,
+            EstimatedHeight = 1440,
+            Confidence = 0.76,
+            Samples = 5,
+            StateLabel = "≈ 2560×1440",
+        };
         var overlay = new PerformanceOverlayWindow(background,
-            () => new PerformanceOverlaySnapshot(appSettings, reading, true));
+            () => new PerformanceOverlaySnapshot(appSettings, reading, native, true));
 
         var started = DateTime.UtcNow;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(45) };

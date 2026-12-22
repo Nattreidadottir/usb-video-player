@@ -88,6 +88,17 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
     #pragma warning restore CS0414
 #endif
 
+    // Experimental native-resolution analyser. Frames arrive on the presenter render thread; the
+    // heavy down/up-sampling work runs on the thread pool with a single-slot latest-frame queue.
+    private readonly CoordinatorResolutionObserver _resolutionObserver;
+    private readonly NativeResolutionAnalyzer _nativeResolutionAnalyzer;
+    private readonly object _resolutionAnalysisGate = new();
+    private byte[]? _resolutionFrameBuffer;
+    private int _resolutionBusy;
+    private int _resolutionGeneration;
+    private int _nativeResetPending;
+    private volatile NativeResolutionReading _nativeResolutionReading = new() { IsAnalyzing = true, StateLabel = "分析中…" };
+
     public PlaybackCoordinator(
         IAppLog log,
         SettingsStore store,
@@ -110,6 +121,8 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
         _standbyVideoEngine = new VlcFilePlaybackEngine(log);
         _frameObserver = new CoordinatorFrameObserver(this);
         _signalObserver = new CoordinatorSignalObserver(this);
+        _resolutionObserver = new CoordinatorResolutionObserver(this);
+        _nativeResolutionAnalyzer = new NativeResolutionAnalyzer(new NativeResolutionOptions { SampleSize = 512, MaxSpectra = 8 });
         _fileEngine.MediaOpened += OnLocalMediaOpened;
         _fileEngine.Ended += OnLocalEnded;
         _fileEngine.Failed += OnLocalFailed;
@@ -328,7 +341,8 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
 #if FRAME_RATE_BETA
             var frameRateChanged = _settings.FrameRate.Enabled != next.FrameRate.Enabled
                 || _settings.FrameRate.Sensitivity != next.FrameRate.Sensitivity
-                || Math.Abs(_settings.FrameRate.WindowSeconds - next.FrameRate.WindowSeconds) > 1e-6;
+                || Math.Abs(_settings.FrameRate.WindowSeconds - next.FrameRate.WindowSeconds) > 1e-6
+                || _settings.FrameRate.NativeResolutionEnabled != next.FrameRate.NativeResolutionEnabled;
 #endif
             var reconnect = string.Equals(reason, "reconnect", StringComparison.OrdinalIgnoreCase);
 
@@ -525,6 +539,7 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
             UpdateKeepAwakeLocked();
         }
         _log.Info($"打开本地文件：{path}");
+        ResetNativeResolution();
         KickWorker();
         NotifyStateChanged();
     }
@@ -561,6 +576,7 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
             UpdateKeepAwakeLocked();
         }
         _log.Info("退出本地文件播放，恢复采集卡。");
+        ResetNativeResolution();
         RaiseDisplayAspect(aspect);
         NotifyStateChanged();
         KickWorker();
@@ -652,12 +668,14 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
         bool local;
 #if FRAME_RATE_BETA
         bool frameRateEnabled;
+        bool nativeResolutionEnabled;
 #endif
         lock (_gate)
         {
             local = _playbackMode == PlaybackMode.LocalFile;
 #if FRAME_RATE_BETA
             frameRateEnabled = _settings.FrameRate.Enabled;
+            nativeResolutionEnabled = frameRateEnabled && _settings.FrameRate.NativeResolutionEnabled;
 #endif
         }
         try
@@ -670,9 +688,12 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
 #if FRAME_RATE_BETA
             presenter.AnalysisIntervalMs = frameRateEnabled ? 0 : 150;
             presenter.FrameObserver = (local || !frameRateEnabled) ? null : _frameObserver;
+            presenter.ResolutionIntervalMs = 700;
+            presenter.ResolutionObserver = (local || !nativeResolutionEnabled) ? null : _resolutionObserver;
 #else
             presenter.AnalysisIntervalMs = 150;
             presenter.FrameObserver = null;
+            presenter.ResolutionObserver = null;
 #endif
         }
         catch (Exception ex)
@@ -699,11 +720,84 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
                 _log.Info($"信号检测：{previous} → {transition.Presence}（{transition.Reason}）；亮度均值 {transition.MeanLuma:F1}，标准差 {transition.LumaStdDev:F1}，全黑像素占比 {transition.BlackPixelFraction:P1}，空白帧={transition.IsBlankFrame}，采样 {width}×{height}。");
                 if (previous != SignalPresence.Present && _signalStatus.Presence == SignalPresence.Present)
                     signalInfo = BuildCaptureSignalInfoLocked();
+                if (_signalStatus.Presence != SignalPresence.Present)
+                    ResetNativeResolution();
             }
         }
         if (signalInfo is not null) EmitSignalInfo(signalInfo);
         if (kick) KickWorker();
     }
+
+    /// <summary>Called synchronously from the presenter's render thread with a 512×512 native-pixel crop.</summary>
+    private void OnResolutionSample(ReadOnlySpan<byte> bgra, int width, int height, double timestampSeconds)
+    {
+        if (_disposed || _playbackMode != PlaybackMode.Capture) return;
+        int outputWidth, outputHeight;
+        lock (_gate)
+        {
+            if (_disposed || _playbackMode != PlaybackMode.Capture) return;
+            if (!_settings.FrameRate.Enabled || !_settings.FrameRate.NativeResolutionEnabled) return;
+            if (_standbyShowing || _signalStatus.Presence != SignalPresence.Present) return;
+            var mode = _runtime?.Mode ?? _selectedMode;
+            if (mode is null || mode.Width <= 0 || mode.Height <= 0) return;
+            outputWidth = mode.Width;
+            outputHeight = mode.Height;
+        }
+
+        if (Interlocked.CompareExchange(ref _resolutionBusy, 1, 0) != 0) return; // previous frame still analysing
+        try
+        {
+            var length = width * height * 4;
+            if (length <= 0 || bgra.Length < length)
+            {
+                Interlocked.Exchange(ref _resolutionBusy, 0);
+                return;
+            }
+            if (_resolutionFrameBuffer is null || _resolutionFrameBuffer.Length != length)
+                _resolutionFrameBuffer = new byte[length];
+            bgra.Slice(0, length).CopyTo(_resolutionFrameBuffer);
+            var generation = Volatile.Read(ref _resolutionGeneration);
+            ThreadPool.QueueUserWorkItem(_ => ProcessResolutionFrame(_resolutionFrameBuffer, width, height, outputWidth, outputHeight, generation));
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _resolutionBusy, 0);
+        }
+    }
+
+    private void ProcessResolutionFrame(byte[] frame, int width, int height, int outputWidth, int outputHeight, int generation)
+    {
+        try
+        {
+            NativeResolutionReading? reading = null;
+            lock (_resolutionAnalysisGate)
+            {
+                if (Interlocked.Exchange(ref _nativeResetPending, 0) != 0)
+                    _nativeResolutionAnalyzer.Reset();
+                if (_disposed || generation != Volatile.Read(ref _resolutionGeneration)) return;
+                reading = _nativeResolutionAnalyzer.ProcessFrame(frame, width, height, outputWidth, outputHeight);
+            }
+            if (reading is not null && generation == Volatile.Read(ref _resolutionGeneration))
+                _nativeResolutionReading = reading;
+        }
+        catch
+        {
+            // Analysis is best-effort and must never affect capture.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _resolutionBusy, 0);
+        }
+    }
+
+    private void ResetNativeResolution()
+    {
+        Interlocked.Increment(ref _resolutionGeneration);
+        Interlocked.Exchange(ref _nativeResetPending, 1);
+        _nativeResolutionReading = new NativeResolutionReading { IsAnalyzing = true, StateLabel = "分析中…" };
+    }
+
+    public NativeResolutionReading NativeResolutionReading => _nativeResolutionReading;
 
     private SignalInfo? BuildCaptureSignalInfoLocked()
     {
@@ -852,6 +946,7 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
             _frameRateAnalyzer?.Reset();
             _frameRateReading = _frameRateAnalyzer?.Current ?? new FrameRateReading();
         }
+        ResetNativeResolution();
         NotifyStateChanged();
     }
 
@@ -864,6 +959,7 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
     private void ReconfigureFrameRateFromSettings()
     {
         var presenter = _presenter;
+        ResetNativeResolution();
         lock (_gate)
         {
             _frameRateAnalyzer = new FrameRateAnalyzer(BuildFrameRateOptions(_settings));
@@ -891,6 +987,14 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
         public CoordinatorSignalObserver(PlaybackCoordinator owner) => _owner = owner;
         public void OnSampledFrame(ReadOnlySpan<byte> bgra, int width, int height, double timestampSeconds)
             => _owner.OnCaptureSample(bgra, width, height, timestampSeconds);
+    }
+
+    private sealed class CoordinatorResolutionObserver : IVideoFrameObserver
+    {
+        private readonly PlaybackCoordinator _owner;
+        public CoordinatorResolutionObserver(PlaybackCoordinator owner) => _owner = owner;
+        public void OnSampledFrame(ReadOnlySpan<byte> bgra, int width, int height, double timestampSeconds)
+            => _owner.OnResolutionSample(bgra, width, height, timestampSeconds);
     }
 
     private static bool CaptureAffectingChange(VideoSettings old, VideoSettings current) =>
@@ -1052,6 +1156,8 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
             if (_signalStatus.Presence != previousPresence)
             {
                 _log.Info($"信号检测（无帧计时）：{previousPresence} → {_signalStatus.Presence}（{_signalStatus.Reason}）；距上次帧 {_signalStatus.SecondsSinceLastFrame:F1}s，空白持续 {_signalStatus.BlankForSeconds:F1}s。");
+                if (_signalStatus.Presence != SignalPresence.Present)
+                    ResetNativeResolution();
             }
 #if FRAME_RATE_BETA
             if (_frameRateAnalyzer is not null) _frameRateReading = _frameRateAnalyzer.ProcessNoFrame(now);
@@ -1569,6 +1675,7 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
             _headline = "正在连接视频输入设备…";
             _detail = "正在枚举视频采集设备";
             _sessionGeneration++;
+            ResetNativeResolution();
         }
         NotifyStateChanged();
 

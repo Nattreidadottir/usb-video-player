@@ -49,6 +49,7 @@
     "windowSeconds": 3,
     "sensitivity": "Normal",
     "overlayEnabled": true,
+    "nativeResolutionEnabled": true,
     "overlayPosition": "TopLeft",
     "overlayLayout": "Standard",
     "overlayChart": "FrameTime"
@@ -110,6 +111,7 @@
 | `windowSeconds` | number `1..10` | `3.0` | 滑动统计窗口（菜单提供 2/3/5 秒档；自定义值可手改） |
 | `sensitivity` | `"Low"` / `"Normal"` / `"High"` | `"Normal"` | 新内容帧判定灵敏度：Low 更抗噪/保守（小运动可能判静止）；Normal 适合大多数游戏；High 更灵敏（可测微小 HUD/小物体运动，噪声场景可能偏乐观） |
 | `overlayEnabled` | bool | `true` | 是否显示点击穿透的帧率 HUD（还要求监测启用、采集模式、有有效信号、未待机、未打开菜单/设置） |
+| `nativeResolutionEnabled` | bool | `true` | 是否在帧率 HUD 与右键菜单中显示实验性原生分辨率估计（需要帧率监测启用；关闭后不再采样 512×512 中心裁剪）。算法与限制见 `NATIVE_RESOLUTION.md` |
 | `overlayPosition` | `"TopLeft"` / `"TopRight"` / `"BottomLeft"` / `"BottomRight"` / `"TopCenter"` / `"BottomCenter"` | `"TopLeft"` | HUD 锚点：四角或上方/下方居中；菜单标签为左上角/右上角/左下角/右下角/上方居中/下方居中 |
 | `overlayLayout` | `"Minimal"` / `"Compact"` / `"Standard"` / `"Detailed"` | `"Standard"` | HUD 布局：简约仅 FPS / 紧凑单行（+迷你曲线）/ 标准卡片 / 详细数据 |
 | `overlayChart` | `"None"` / `"FrameTime"` / `"Fps"` / `"Both"` | `"FrameTime"` | HUD 图表：关闭 / 帧时间曲线 / 帧率曲线 / 双图。Minimal 布局仅显示 FPS，不绘制图表 |

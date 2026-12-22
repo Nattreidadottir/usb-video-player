@@ -66,6 +66,7 @@ Usb3Video.Core          模型、设置、纯逻辑、契约接口与实时分�
 - `Usb3Video.Core.Analytics.FrameRateAnalyzer` 对逐帧 160×90 采样做亮度差与分块自适应阈值判断，区分新内容帧与重复帧，在滑动窗口（2/3/5 秒）内统计实测 FPS、帧时间统计、重复帧比例、撕裂帧与最近帧间隔；静止画面自动进入“画面静止”暂停统计。
 - 信号检测使用独立的 480×270 采样流，与帧率监测的 160×90 逐帧流互不影响。
 - `PerformanceOverlayWindow` 为点击穿透的透明顶层窗口：六种位置、四种布局（简约 / 紧凑 / 标准卡片 / 详细数据）、四种图表（关闭 / 帧时间 / 帧率 / 双图）；仅在采集模式、有效信号、未待机且未打开菜单/设置时显示，本地播放、待机、无信号、最小化时自动隐藏。
+- **原生分辨率分析（`NativeResolutionAnalyzer`，实验性）**：`D3D11VideoPresenter` 增加独立的 512×512 中心裁剪采样流（`PSCropNv12` / `PSCropBgra` 以 1:1 原生像素 `Load` 采样，约每 700 ms 一次；CPU 软件路径由 `SampleResolutionCpuLocked` 裁剪）。`PlaybackCoordinator` 通过单槽线程池队列异步分析（不阻塞渲染线程），仅在采集模式、信号 `Present`、未待机且帧率监测启用时工作；设备/模式切换、进入本地播放、信号丢失或关闭分析时通过 generation 机制重置。分析器对同一帧按候选分辨率（360p–2160p 常见档位）做面积降采样 + 双线性升采样，计算归一化重建误差，取连续误差曲线中“显著下降后进入平台”的第一个拐点作为估计内部分辨率，并用下降幅度/平台平坦度与帧数折算置信度；低细节场景返回“细节不足”。结果保存在 `NativeResolutionReading`，显示在帧率 HUD 各布局与右键菜单，可由 `frameRate.nativeResolutionEnabled` 开关；研究依据与局限见 `docs/NATIVE_RESOLUTION.md`。
 - 详细算法、菜单项与已知限制见 `docs/FRAME_RATE.md`。
 
 ## 8. 配置、日志与扩展
@@ -76,7 +77,7 @@ Usb3Video.Core          模型、设置、纯逻辑、契约接口与实时分�
 
 ## 9. 构建与交付
 
-- `Directory.Build.props` 统一版本号（当前 `0.2.3-beta`）、产品名 **USB Video Player**，并始终定义 `FRAME_RATE_BETA`，帧率监测与 HUD 为固定功能。
+- `Directory.Build.props` 统一版本号（当前 `0.2.4-beta`）、产品名 **USB Video Player**，并始终定义 `FRAME_RATE_BETA`，帧率监测与 HUD 为固定功能。
 - `publish.ps1` 执行编译、测试（可选跳过）并生成：
   - 解压即用单文件版：`dist\UsbVideoPlayer.exe`、`dist\UsbVideoPlayer-win-x64-v<版本>.zip`（含 `Assets\`、`libvlc\`、`README.md`、`docs\`、`TEST-BUILD.txt`）；
   - 框架依赖文件夹版：`dist-framework-dependent\UsbVideoPlayer-<版本>\` 与 `dist-framework-dependent\packages\UsbVideoPlayer-framework-dependent-v<版本>.zip`；

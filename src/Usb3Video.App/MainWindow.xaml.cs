@@ -1172,6 +1172,16 @@ public partial class MainWindow : Window
                 $"  帧时 P95 {reading.P95FrameTimeMs:F1} ms · 撕裂帧 {reading.TornFrames}/{reading.TotalFrames} · 采集 {reading.SourceCaptureFps:F1} Hz",
                 Hex("#B7C3D6")));
         }
+        if (settings.FrameRate.NativeResolutionEnabled)
+        {
+            var native = _coordinator.NativeResolutionReading;
+            var nativeText = !settings.FrameRate.Enabled
+                ? "需启用帧率监测"
+                : native.HasEstimate
+                    ? $"{native.EstimateLabel}（实验性估计 · 置信度 {native.ConfidenceLabel}）"
+                    : native.IsInsufficientDetail ? "细节不足，暂无法判断" : "分析中…";
+            panel.Children.Add(InfoLine("原生分辨率  " + nativeText, Hex("#C4B5FD")));
+        }
     }
 
     private MenuItem BuildFrameRateMenu(AppSettings settings)
@@ -1197,9 +1207,23 @@ public partial class MainWindow : Window
             menu.Items.Add(MakeItem($"重复帧  {reading.DuplicateFramePercent:F1}% · 撕裂帧  {reading.TornFrames}/{reading.TotalFrames}（{reading.TornFramePercent:F1}%）", false, false, null, enabled: false));
             menu.Items.Add(MakeItem($"采集采样  {reading.SourceCaptureFps:F1} Hz · 窗口 {reading.WindowSeconds:F1} s · 独特帧 {reading.UniqueFrames}", false, false, null, enabled: false));
         }
+        if (settings.FrameRate.NativeResolutionEnabled)
+        {
+            var native = _coordinator.NativeResolutionReading;
+            var nativeLine = !settings.FrameRate.Enabled
+                ? "原生分辨率  需启用帧率监测"
+                : native.HasEstimate
+                    ? $"原生分辨率  {native.EstimateLabel}（实验性估计 · 置信度 {native.ConfidenceLabel} · {native.Samples} 帧）"
+                    : native.IsInsufficientDetail
+                        ? "原生分辨率  细节不足，暂无法判断（需要带纹理的活动画面）"
+                        : "原生分辨率  分析中…（约需 1–2 秒）";
+            menu.Items.Add(MakeItem(nativeLine, false, false, null, enabled: false));
+        }
         menu.Items.Add(MakeSeparator());
         menu.Items.Add(MakeItem("启用帧率监测", true, settings.FrameRate.Enabled,
             () => _coordinator.UpdateSettings(s => s.FrameRate.Enabled = !s.FrameRate.Enabled, "framerate")));
+        menu.Items.Add(MakeItem("分析游戏原生分辨率（实验性）", true, settings.FrameRate.NativeResolutionEnabled,
+            () => _coordinator.UpdateSettings(s => s.FrameRate.NativeResolutionEnabled = !s.FrameRate.NativeResolutionEnabled, "framerate")));
         menu.Items.Add(MakeItem("显示帧率叠加层（HUD）", true, settings.FrameRate.OverlayEnabled,
             () => _coordinator.UpdateSettings(s => s.FrameRate.OverlayEnabled = !s.FrameRate.OverlayEnabled, "framerate-overlay")));
         var positionMenu = MakeItem("叠加层位置", false, false, null);
@@ -1252,6 +1276,7 @@ public partial class MainWindow : Window
         menu.Items.Add(MakeItem("重置统计", false, false, _coordinator.ResetFrameRateReading));
         menu.Items.Add(MakeSeparator());
         menu.Items.Add(MakeItem("逐帧比较固定频率采集的独特画面，类 Digital Foundry 帧率分析（实验性）", false, false, null, enabled: false));
+        menu.Items.Add(MakeItem("原生分辨率为基于重采样一致性的实验性估计，TAAU / FSR / 棋盘渲染可能影响结果", false, false, null, enabled: false));
         return menu;
     }
 
@@ -1296,7 +1321,7 @@ public partial class MainWindow : Window
             && status.PlaybackMode == PlaybackMode.Capture
             && !status.IsStandbyShowing
             && _coordinator.SignalStatus.Presence == SignalPresence.Present;
-        return new PerformanceOverlaySnapshot(settings, _coordinator.FrameRateReading, show);
+        return new PerformanceOverlaySnapshot(settings, _coordinator.FrameRateReading, _coordinator.NativeResolutionReading, show);
     }
 #endif
 

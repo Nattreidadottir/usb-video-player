@@ -106,6 +106,32 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
         {
             return float4(BgraTexture.Sample(LinearSampler, i.uv).rgb, 1.0);
         }
+
+        // Native-resolution analysis: sample a 1:1 native-pixel centre crop (512x512 or the
+        // smaller source dimension) without scaling, so the CPU analyser sees true output pixels.
+        float4 PSCropNv12(VSOut i) : SV_TARGET
+        {
+            uint w, h;
+            LumaTexture.GetDimensions(w, h);
+            float s = min(512.0, (float)min(w, h));
+            float2 off = floor((float2(w, h) - s) * 0.5);
+            int2 ip = int2(floor(off + i.uv * s));
+            ip = clamp(ip, int2(0, 0), int2((int)w - 1, (int)h - 1));
+            float y = LumaTexture.Load(int3(ip, 0));
+            return float4(y, y, y, 1.0);
+        }
+
+        float4 PSCropBgra(VSOut i) : SV_TARGET
+        {
+            uint w, h;
+            BgraTexture.GetDimensions(w, h);
+            float s = min(512.0, (float)min(w, h));
+            float2 off = floor((float2(w, h) - s) * 0.5);
+            int2 ip = int2(floor(off + i.uv * s));
+            ip = clamp(ip, int2(0, 0), int2((int)w - 1, (int)h - 1));
+            float4 c = BgraTexture.Load(int3(ip, 0));
+            return float4(c.rgb, 1.0);
+        }
         """;
 
     private static readonly Color4 ClearColor = new(0.027f, 0.031f, 0.039f, 1.0f);
@@ -124,6 +150,8 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
     private ID3D11PixelShader? _psBgra;
     private ID3D11PixelShader? _psSampleNv12;
     private ID3D11PixelShader? _psSampleBgra;
+    private ID3D11PixelShader? _psCropNv12;
+    private ID3D11PixelShader? _psCropBgra;
     private ID3D11SamplerState? _sampler;
     private ID3D11Buffer? _colorConstants;
 
@@ -149,6 +177,16 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
     private IVideoFrameObserver? _signalObserver;
     private int _signalIntervalMs = 150;
     private long _lastSignalTimestamp;
+
+    // Dedicated 1:1 native-pixel crop sampler for the experimental native-resolution analyser.
+    private const int ResolutionSampleSize = 512;
+    private ID3D11Texture2D? _resolutionSampleTarget;
+    private ID3D11RenderTargetView? _resolutionSampleRtv;
+    private ID3D11Texture2D? _resolutionSampleStaging;
+    private readonly byte[] _resolutionSampleReadBuffer = new byte[ResolutionSampleSize * ResolutionSampleSize * 4];
+    private IVideoFrameObserver? _resolutionObserver;
+    private int _resolutionIntervalMs = 700;
+    private long _lastResolutionTimestamp;
     private DrawKind _lastDrawKind;
 
     private IDXGISwapChain1? _swapChain;
@@ -266,6 +304,37 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
         }
     }
 
+    /// <summary>Optional synchronous consumer of 512×512 native-pixel crop frames (native resolution analysis).</summary>
+    public IVideoFrameObserver? ResolutionObserver
+    {
+        get { lock (_gate) return _resolutionObserver; }
+        set
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_resolutionObserver, value)) return;
+                _resolutionObserver = value;
+                _lastResolutionTimestamp = 0;
+            }
+        }
+    }
+
+    /// <summary>Minimum milliseconds between native-resolution crop samples (default 700 ms).</summary>
+    public int ResolutionIntervalMs
+    {
+        get { lock (_gate) return _resolutionIntervalMs; }
+        set
+        {
+            lock (_gate)
+            {
+                var clamped = Math.Clamp(value, 100, 5000);
+                if (_resolutionIntervalMs == clamped) return;
+                _resolutionIntervalMs = clamped;
+                _lastResolutionTimestamp = 0;
+            }
+        }
+    }
+
     /// <summary>
     /// While enabled, capture-session frames are still analysed for signal/FPS detection but are not
     /// shown; the last overlay frame submitted via RenderOverlayCpu is presented instead.
@@ -293,11 +362,15 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
             var psBgra = Compiler.Compile(ShaderSource, "PSBgra", "Usb3Video.hlsl", "ps_5_0", ShaderFlags.OptimizationLevel3);
             var psSampleNv12 = Compiler.Compile(ShaderSource, "PSSampleNv12", "Usb3Video.hlsl", "ps_5_0", ShaderFlags.OptimizationLevel3);
             var psSampleBgra = Compiler.Compile(ShaderSource, "PSSampleBgra", "Usb3Video.hlsl", "ps_5_0", ShaderFlags.OptimizationLevel3);
+            var psCropNv12 = Compiler.Compile(ShaderSource, "PSCropNv12", "Usb3Video.hlsl", "ps_5_0", ShaderFlags.OptimizationLevel3);
+            var psCropBgra = Compiler.Compile(ShaderSource, "PSCropBgra", "Usb3Video.hlsl", "ps_5_0", ShaderFlags.OptimizationLevel3);
             _vertexShader = _gfx.Device.CreateVertexShader(vs.Span);
             _psNv12 = _gfx.Device.CreatePixelShader(psNv12.Span);
             _psBgra = _gfx.Device.CreatePixelShader(psBgra.Span);
             _psSampleNv12 = _gfx.Device.CreatePixelShader(psSampleNv12.Span);
             _psSampleBgra = _gfx.Device.CreatePixelShader(psSampleBgra.Span);
+            _psCropNv12 = _gfx.Device.CreatePixelShader(psCropNv12.Span);
+            _psCropBgra = _gfx.Device.CreatePixelShader(psCropBgra.Span);
         }
         catch (Exception ex)
         {
@@ -359,6 +432,33 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
         {
             Width = SignalSampleWidth,
             Height = SignalSampleHeight,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = Format.B8G8R8A8_UNorm,
+            SampleDescription = new SampleDescription(1, 0),
+            Usage = ResourceUsage.Staging,
+            BindFlags = BindFlags.None,
+            CPUAccessFlags = CpuAccessFlags.Read,
+            MiscFlags = ResourceOptionFlags.None,
+        });
+        _resolutionSampleTarget = _gfx.Device.CreateTexture2D(new Texture2DDescription
+        {
+            Width = ResolutionSampleSize,
+            Height = ResolutionSampleSize,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = Format.B8G8R8A8_UNorm,
+            SampleDescription = new SampleDescription(1, 0),
+            Usage = ResourceUsage.Default,
+            BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource,
+            CPUAccessFlags = CpuAccessFlags.None,
+            MiscFlags = ResourceOptionFlags.None,
+        });
+        _resolutionSampleRtv = _gfx.Device.CreateRenderTargetView(_resolutionSampleTarget);
+        _resolutionSampleStaging = _gfx.Device.CreateTexture2D(new Texture2DDescription
+        {
+            Width = ResolutionSampleSize,
+            Height = ResolutionSampleSize,
             MipLevels = 1,
             ArraySize = 1,
             Format = Format.B8G8R8A8_UNorm,
@@ -563,6 +663,7 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
                 var nv12 = frame.PixelFormat == FramePixelFormat.Nv12;
                 var captureSrv0 = nv12 ? _lumaSrv : _bgraSrv;
                 SampleSignalGpuLocked(nv12, captureSrv0, _chromaSrv);
+                SampleResolutionGpuLocked(nv12, captureSrv0);
                 SampleGpuLocked(nv12, captureSrv0, _chromaSrv);
                 if (_standbyOverride)
                 {
@@ -593,6 +694,7 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
             {
                 if (!EnsureSwapChainLocked()) return false;
                 SampleSignalCpuLocked(bgra, rowPitch, frame.Width, frame.Height);
+                SampleResolutionCpuLocked(bgra, rowPitch, frame.Width, frame.Height);
                 SampleCpuLocked(bgra, rowPitch, frame.Width, frame.Height);
                 if (_standbyOverride)
                 {
@@ -860,6 +962,109 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
         }
     }
 
+    private void SampleResolutionGpuLocked(bool nv12, ID3D11ShaderResourceView? srv0)
+    {
+        var observer = _resolutionObserver;
+        if (observer is null || _resolutionSampleTarget is null || _resolutionSampleRtv is null || _resolutionSampleStaging is null ||
+            _vertexShader is null || _colorConstants is null || srv0 is null) return;
+        var now = Stopwatch.GetTimestamp();
+        if (!ShouldSampleLocked(ref _lastResolutionTimestamp, _resolutionIntervalMs, now)) return;
+
+        try
+        {
+            var ctx = _gfx.Context;
+            ctx.OMSetRenderTargets(_resolutionSampleRtv);
+            ctx.RSSetViewport(0, 0, ResolutionSampleSize, ResolutionSampleSize);
+            ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+            ctx.VSSetShader(_vertexShader);
+            ctx.PSSetShader(nv12 ? _psCropNv12! : _psCropBgra!);
+            ctx.PSSetConstantBuffer(0, _colorConstants);
+            ctx.PSSetShaderResource(0, srv0);
+            ctx.PSSetShaderResource(1, null!);
+            ctx.Draw(3, 0);
+            ctx.PSSetShaderResource(0, null!);
+            ctx.PSSetShaderResource(1, null!);
+
+            ctx.CopyResource(_resolutionSampleStaging, _resolutionSampleTarget);
+            var mapped = ctx.Map(_resolutionSampleStaging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
+            try
+            {
+                unsafe
+                {
+                    var bytesPerRow = ResolutionSampleSize * 4;
+                    fixed (byte* dstBase = _resolutionSampleReadBuffer)
+                    {
+                        var srcBase = (byte*)mapped.DataPointer;
+                        for (var y = 0; y < ResolutionSampleSize; y++)
+                            Buffer.MemoryCopy(srcBase + (long)y * mapped.RowPitch, dstBase + (long)y * bytesPerRow, bytesPerRow, bytesPerRow);
+                    }
+                }
+            }
+            finally
+            {
+                ctx.Unmap(_resolutionSampleStaging, 0);
+            }
+        }
+        catch (Exception ex)
+        {
+            _resolutionObserver = null;
+            _log.Warn("原生分辨率分析采样失败，已停用：" + ex.Message);
+            return;
+        }
+
+        try
+        {
+            observer.OnSampledFrame(_resolutionSampleReadBuffer, ResolutionSampleSize, ResolutionSampleSize, now / (double)Stopwatch.Frequency);
+        }
+        catch (Exception ex)
+        {
+            _resolutionObserver = null;
+            _log.Warn("原生分辨率分析观察器异常，已停用：" + ex.Message);
+        }
+    }
+
+    private void SampleResolutionCpuLocked(ReadOnlySpan<byte> bgra, int rowPitch, int width, int height)
+    {
+        var observer = _resolutionObserver;
+        if (observer is null || width <= 0 || height <= 0) return;
+        var now = Stopwatch.GetTimestamp();
+        if (!ShouldSampleLocked(ref _lastResolutionTimestamp, _resolutionIntervalMs, now)) return;
+
+        var size = ResolutionSampleSize;
+        var crop = Math.Min(size, Math.Min(width, height));
+        var offsetX = (width - crop) / 2;
+        var offsetY = (height - crop) / 2;
+        var destination = _resolutionSampleReadBuffer;
+        var length = bgra.Length;
+        for (var y = 0; y < size; y++)
+        {
+            var sy = offsetY + (int)((long)y * crop / size);
+            var srcRow = sy * rowPitch;
+            var dstRow = y * size * 4;
+            for (var x = 0; x < size; x++)
+            {
+                var sx = offsetX + (int)((long)x * crop / size);
+                var src = srcRow + sx * 4;
+                var dst = dstRow + x * 4;
+                if (src + 2 >= length) continue;
+                destination[dst] = bgra[src];
+                destination[dst + 1] = bgra[src + 1];
+                destination[dst + 2] = bgra[src + 2];
+                destination[dst + 3] = 255;
+            }
+        }
+
+        try
+        {
+            observer.OnSampledFrame(destination, size, size, now / (double)Stopwatch.Frequency);
+        }
+        catch (Exception ex)
+        {
+            _resolutionObserver = null;
+            _log.Warn("原生分辨率分析观察器异常，已停用：" + ex.Message);
+        }
+    }
+
     private static void DownsampleCpu(ReadOnlySpan<byte> bgra, int rowPitch, int width, int height,
         byte[] destination, int outWidth, int outHeight)
     {
@@ -1084,8 +1289,13 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
             try { _signalSampleRtv?.Dispose(); } catch { }
             try { _signalSampleStaging?.Dispose(); } catch { }
             try { _signalSampleTarget?.Dispose(); } catch { }
+            try { _resolutionSampleRtv?.Dispose(); } catch { }
+            try { _resolutionSampleStaging?.Dispose(); } catch { }
+            try { _resolutionSampleTarget?.Dispose(); } catch { }
             try { _colorConstants?.Dispose(); } catch { }
             try { _sampler?.Dispose(); } catch { }
+            try { _psCropNv12?.Dispose(); } catch { }
+            try { _psCropBgra?.Dispose(); } catch { }
             try { _psSampleNv12?.Dispose(); } catch { }
             try { _psSampleBgra?.Dispose(); } catch { }
             try { _psNv12?.Dispose(); } catch { }
