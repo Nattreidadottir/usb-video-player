@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <!-- Public beta edition: the frame-rate monitor + HUD is always included. -->
+    <Version>0.2.2-beta</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>USB Video Player</Product>
+    <Company>USB Video Player</Company>
+    <Copyright>Copyright © 2026 USB Video Player</Copyright>
+    <DefineConstants>$(DefineConstants);FRAME_RATE_BETA</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+</Project>

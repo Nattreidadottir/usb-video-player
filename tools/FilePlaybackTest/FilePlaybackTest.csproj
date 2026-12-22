@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>FilePlaybackTest</RootNamespace>
+    <AssemblyName>FilePlaybackTest</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Usb3Video.Core\Usb3Video.Core.csproj" />
+    <ProjectReference Include="..\..\src\Usb3Video.FilePlayback\Usb3Video.FilePlayback.csproj" />
+  </ItemGroup>
+
+</Project>

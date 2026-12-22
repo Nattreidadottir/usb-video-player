@@ -1,0 +1,24 @@
+﻿USB3 Video Player — Third-party notices
+=======================================
+
+LibVLC 3.0.24 / VLC media player runtime (libvlc.dll, libvlccore.dll, plugins\*)
+  Copyright (C) VideoLAN and VLC contributors.
+  Project/source: https://code.videolan.org/videolan/vlc  (release 3.0.24)
+  libVLC and libVLCcore are licensed under the GNU Lesser General Public License
+  version 2.1 or (at your option) any later version (LGPL-2.1-or-later).
+  Individual VLC plugins and bundled libraries use their respective licenses
+  (GPL-2.0-or-later, LGPL-2.1-or-later, BSD-style, MIT and others); see the
+  VLC source tree and the COPYING files there for details.
+  License texts: LGPL-2.1.txt, GPL-2.0.txt in this directory.
+
+LibVLCSharp 3.10.2 (managed wrapper)
+  Copyright (C) VideoLAN and LibVLCSharp contributors.
+  Licensed under the GNU Lesser General Public License version 2.1 or later.
+
+NAudio 2.2.1
+  Copyright (C) Mark Heath and contributors. MIT License.
+  https://github.com/naudio/NAudio
+
+This application dynamically loads the unmodified LibVLC runtime distributed
+alongside it; the runtime files can be replaced with a compatible LibVLC
+3.x x64 build. No VLC GUI is included in this application's UI.

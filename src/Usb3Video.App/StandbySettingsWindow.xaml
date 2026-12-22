@@ -1,0 +1,76 @@
+<Window x:Class="Usb3Video.App.StandbySettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="待机画面设置 — USB Video Player"
+        Icon="Assets/app.ico"
+        Width="820" Height="650"
+        MinWidth="620" MinHeight="480"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="#F3F5F8"
+        FontFamily="Segoe UI, Microsoft YaHei UI"
+        AutomationProperties.AutomationId="StandbyGalleryWindow"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Window.Resources>
+        <Style x:Key="TileButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <!-- A hit-testable background is required: Transparent is hit-testable
+                             in WPF, whereas a bare ContentPresenter with non-hit-testable tile
+                             children lets real mouse clicks pass straight through. -->
+                        <Border Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="24,20,24,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" LastChildFill="True">
+            <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="关闭" Width="88" Height="34"
+                    Margin="12,6,0,0" Click="OnCloseClick" />
+            <StackPanel>
+                <TextBlock Text="待机画面" FontSize="24" FontWeight="SemiBold" Foreground="#172033" />
+                <TextBlock Text="采集卡没有信号时显示。点击任意历史缩略图即可立即应用；动态图片与视频会循环播放。"
+                           FontSize="12.5" Foreground="#64748B" Margin="0,7,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </DockPanel>
+
+        <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#DFE5EE" BorderThickness="1"
+                CornerRadius="9" Padding="14,10" Margin="0,16,0,12">
+            <DockPanel LastChildFill="True">
+                <Button x:Name="BuiltInButton" DockPanel.Dock="Right" Content="使用内置待机画面"
+                        Height="32" Padding="14,0" Click="OnBuiltInClick" />
+                <TextBlock x:Name="CurrentText" VerticalAlignment="Center" FontSize="13" Foreground="#334155"
+                           TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#DFE5EE" BorderThickness="1" CornerRadius="9">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="10,10,10,6">
+                <WrapPanel x:Name="TilesPanel" Orientation="Horizontal" />
+            </ScrollViewer>
+        </Border>
+
+        <TextBlock Grid.Row="3" FontSize="11.5" Foreground="#7A879B" Margin="2,11,0,0" TextWrapping="Wrap"
+                   Text="支持 PNG、JPG、BMP、WebP、TIFF、GIF 动图及常见视频文件（MP4、MKV、WebM、AVI、MOV、WMV、FLV 等）。添加的文件会复制到软件自己的待机画面库中；移除历史不会删除原始文件。" />
+    </Grid>
+</Window>

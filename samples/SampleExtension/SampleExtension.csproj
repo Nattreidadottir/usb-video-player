@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Usb3Video.SampleExtension</AssemblyName>
+    <RootNamespace>Usb3Video.SampleExtension</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Usb3Video.Core\Usb3Video.Core.csproj" Private="false" />
+  </ItemGroup>
+</Project>

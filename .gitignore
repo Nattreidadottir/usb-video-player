@@ -1,0 +1,17 @@
+bin/
+obj/
+.vs/
+*.user
+artifacts/
+dist/
+dist-framework-dependent/
+installers/
+installer-build/
+%SystemDrive%/
+.workbuddy/
+tools/Probe/
+tools/ilspy/
+.ptc-repl-*.js
+*.zip
+*.log
+

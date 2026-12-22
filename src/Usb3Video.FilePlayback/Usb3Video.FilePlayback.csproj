@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Usb3Video.FilePlayback</RootNamespace>
+    <AssemblyName>Usb3Video.FilePlayback</AssemblyName>
+    <!-- The vmem display callback hands us an unmanaged BGRA buffer; we expose it as a
+         ReadOnlySpan<byte> to IVideoFrameSink.RenderCpu without an extra per-frame copy. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Usb3Video.Core\Usb3Video.Core.csproj" />
+    <!-- Wrapper only. The native x64 runtime is shipped separately under
+         third_party\libvlc\win-x64 and loaded explicitly at first Play; the NuGet native
+         package (three architectures, ~300 MB) is intentionally NOT referenced. -->
+    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+  </ItemGroup>
+
+</Project>

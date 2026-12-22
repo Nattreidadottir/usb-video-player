@@ -1,0 +1,262 @@
+<Window x:Class="Usb3Video.App.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="软件设置 — USB Video Player"
+        Icon="Assets/app.ico"
+        Width="660" Height="812"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="#F3F5F8"
+        FontFamily="Segoe UI, Microsoft YaHei UI"
+        AutomationProperties.AutomationId="SettingsWindow"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Window.Resources>
+        <Style x:Key="CardStyle" TargetType="Border">
+            <Setter Property="Background" Value="#FFFFFF" />
+            <Setter Property="BorderBrush" Value="#DFE5EE" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Padding" Value="16,14,16,14" />
+            <Setter Property="Margin" Value="0,0,0,11" />
+        </Style>
+        <Style x:Key="SectionTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#172033" />
+            <Setter Property="Margin" Value="0,0,0,11" />
+        </Style>
+        <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="#334155" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="NoteStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="#7A879B" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,8,0,0" />
+            <Setter Property="LineHeight" Value="17" />
+        </Style>
+        <Style x:Key="BaseButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Chrome" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource BaseButtonStyle}">
+            <Setter Property="Background" Value="#2457E6" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderBrush" Value="#2457E6" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#1C49CB" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#1539A4" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource BaseButtonStyle}">
+            <Setter Property="Background" Value="#FFFFFF" />
+            <Setter Property="Foreground" Value="#243044" />
+            <Setter Property="BorderBrush" Value="#C9D2DF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#F2F5FA" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#E5EBF4" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="LinkButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#2457E6" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Padding" Value="4,4" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#E9EFFD" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="#172033" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="#FFFFFF" />
+            <Setter Property="BorderBrush" Value="#C7D1DF" />
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="#263449" />
+            <Setter Property="Margin" Value="0,5,0,5" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="22,18,22,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="软件设置" FontSize="23" FontWeight="SemiBold" Foreground="#111B2E" />
+            <TextBlock Text="解码、呈现、音频与窗口行为。采集格式与色彩等参数也可在播放器右键菜单中快速切换。"
+                       FontSize="12.5" Foreground="#65728A" Margin="0,5,0,0" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" Margin="0,15,0,12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Padding="0,0,5,0">
+            <StackPanel>
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="采集、解码与呈现" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="136" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource FieldLabelStyle}" Text="解码方式" />
+                            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="DecoderCombo" DisplayMemberPath="Label"
+                                      SelectedValuePath="Value" Margin="0,3,0,3" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource FieldLabelStyle}" Text="呈现缓冲策略" Margin="0,5,0,0" />
+                            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="BufferingCombo" DisplayMemberPath="Label"
+                                      SelectedValuePath="Value" Margin="0,8,0,3" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource FieldLabelStyle}" Text="色彩空间" Margin="0,5,0,0" />
+                            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="ColorSpaceCombo" DisplayMemberPath="Label"
+                                      SelectedValuePath="Value" Margin="0,8,0,3" />
+                            <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource FieldLabelStyle}" Text="色彩范围" Margin="0,5,0,0" />
+                            <ComboBox Grid.Row="3" Grid.Column="1" x:Name="ColorRangeCombo" DisplayMemberPath="Label"
+                                      SelectedValuePath="Value" Margin="0,8,0,0" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource NoteStyle}"
+                                   Text="默认优先使用 GPU 硬件解码，失败时自动回退到软件路径。MJPEG / H.264 / HEVC / NV12 由播放器着色器精确执行色彩转换；YUY2 / RGB 源由 GPU 视频处理器自动转换。" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="窗口行为" />
+                        <CheckBox x:Name="TopmostCheck" Content="始终置顶（窗口保持在其它窗口之上）" />
+                        <CheckBox x:Name="AutoHideCursorCheck" Content="鼠标在播放器窗口内时始终隐藏光标（右键菜单/设置窗口打开时显示）" />
+                        <CheckBox x:Name="RememberBoundsCheck" Content="记住窗口位置与大小（下次启动恢复，仍然锁定宽高比）" />
+                        <TextBlock Style="{StaticResource NoteStyle}"
+                                   Text="鼠标进入画面范围即隐藏光标，无需等待；移到画面边缘/四角仍会显示淡蓝色等比缩放拉柄并支持拖拽缩放；打开右键菜单或软件设置时临时显示光标。采集模式变化会自动匹配窗口宽高比。" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="音频" />
+                        <CheckBox x:Name="AudioEnabledCheck" Content="播放采集卡/摄像机音频（自动匹配或手动选择输入）" Margin="0,0,0,8" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="136" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource FieldLabelStyle}" Text="输入设备" />
+                            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="InputCombo" DisplayMemberPath="Label"
+                                      SelectedValuePath="Id" Margin="0,2,0,3" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource FieldLabelStyle}" Text="输出设备" Margin="0,5,0,0" />
+                            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="OutputCombo" DisplayMemberPath="Label"
+                                      SelectedValuePath="Id" Margin="0,8,0,3" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource FieldLabelStyle}" Text="输出音量" Margin="0,7,0,0" />
+                            <Grid Grid.Row="2" Grid.Column="1" Margin="0,8,0,3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="46" />
+                                </Grid.ColumnDefinitions>
+                                <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" VerticalAlignment="Center"
+                                        ValueChanged="VolumeSlider_ValueChanged" SmallChange="1" LargeChange="10" />
+                                <TextBlock x:Name="VolumeValue" Grid.Column="1" Text="100%" FontSize="12.5" Foreground="#4B5B73"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource FieldLabelStyle}" Text="音频缓冲" Margin="0,5,0,0" />
+                            <ComboBox Grid.Row="3" Grid.Column="1" x:Name="AudioBufferCombo" DisplayMemberPath="Label"
+                                      SelectedValuePath="Value" Margin="0,8,0,0" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource NoteStyle}"
+                                   Text="音频通过 WASAPI 从视频输入设备的音频端点实时采集，重采样后送至所选输出设备。“自动匹配”优先选用经测试的采集卡音频；其他品牌采集卡、摄像机的音频输入可在此手动选择（实验性支持）。" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,2">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitleStyle}" Text="诊断摘要" />
+                        <TextBlock x:Name="DiagnosticsText" FontSize="12" Foreground="#4B5B73" TextWrapping="Wrap"
+                                   LineHeight="19" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal">
+                <Button Style="{StaticResource LinkButtonStyle}" Content="打开配置文件夹" Click="OpenConfigFolder_Click" />
+                <Button Style="{StaticResource LinkButtonStyle}" Content="打开日志文件夹" Click="OpenLogFolder_Click" Margin="6,0,0,0" />
+            </StackPanel>
+            <Button Grid.Column="2" Style="{StaticResource SecondaryButtonStyle}" Content="恢复默认" Click="Reset_Click" Margin="0,0,8,0" />
+            <Button Grid.Column="3" Style="{StaticResource SecondaryButtonStyle}" Content="取消" Click="Cancel_Click" Margin="0,0,8,0" IsCancel="True" />
+            <Button Grid.Column="4" Style="{StaticResource PrimaryButtonStyle}" Content="保存并应用" Click="Save_Click" IsDefault="True" />
+        </Grid>
+    </Grid>
+</Window>

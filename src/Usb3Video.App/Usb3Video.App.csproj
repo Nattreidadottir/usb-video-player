@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Usb3Video.App</RootNamespace>
+    <AssemblyName>UsbVideoPlayer</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>zh-Hans;en-US</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Usb3Video.Core\Usb3Video.Core.csproj" />
+    <ProjectReference Include="..\Usb3Video.Audio\Usb3Video.Audio.csproj" />
+    <ProjectReference Include="..\Usb3Video.Media\Usb3Video.Media.csproj" />
+    <ProjectReference Include="..\Usb3Video.FilePlayback\Usb3Video.FilePlayback.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Drawing.Common" Version="8.0.11" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <Content Include="Assets\standby_default.png;Assets\standby_default_thumb.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
