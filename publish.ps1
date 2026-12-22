@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = '0.2.4-beta',
+    [string]$Version = '0.2.5-beta',
     [switch]$SkipTests,
     [switch]$SkipHardwareTests,
     [switch]$SkipInstaller,

@@ -107,16 +107,20 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
             return float4(BgraTexture.Sample(LinearSampler, i.uv).rgb, 1.0);
         }
 
-        // Native-resolution analysis: sample a 1:1 native-pixel centre crop (512x512 or the
-        // smaller source dimension) without scaling, so the CPU analyser sees true output pixels.
+        // Native-resolution analysis: build a 2x2 mosaic of 256x256 native-pixel tiles sampled
+        // 1:1 from the four quadrant centres of the *source frame* (never from the swap-chain
+        // back buffer, so the window size cannot affect the measurement). Tiles are Load()ed
+        // without filtering so the CPU analyser sees true output pixel pitch.
         float4 PSCropNv12(VSOut i) : SV_TARGET
         {
             uint w, h;
             LumaTexture.GetDimensions(w, h);
-            float s = min(512.0, (float)min(w, h));
-            float2 off = floor((float2(w, h) - s) * 0.5);
-            int2 ip = int2(floor(off + i.uv * s));
-            ip = clamp(ip, int2(0, 0), int2((int)w - 1, (int)h - 1));
+            float s = min(256.0, (float)min(w, h) * 0.5);
+            float2 q = floor(i.uv * 2.0);
+            float2 local = i.uv * 2.0 - q;
+            float2 center = (float2(0.25, 0.25) + q * 0.5) * float2(w, h);
+            float2 origin = floor(center - s * 0.5);
+            int2 ip = int2(clamp(origin + floor(local * s), float2(0.0, 0.0), float2((float)w - 1.0, (float)h - 1.0)));
             float y = LumaTexture.Load(int3(ip, 0));
             return float4(y, y, y, 1.0);
         }
@@ -125,10 +129,12 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
         {
             uint w, h;
             BgraTexture.GetDimensions(w, h);
-            float s = min(512.0, (float)min(w, h));
-            float2 off = floor((float2(w, h) - s) * 0.5);
-            int2 ip = int2(floor(off + i.uv * s));
-            ip = clamp(ip, int2(0, 0), int2((int)w - 1, (int)h - 1));
+            float s = min(256.0, (float)min(w, h) * 0.5);
+            float2 q = floor(i.uv * 2.0);
+            float2 local = i.uv * 2.0 - q;
+            float2 center = (float2(0.25, 0.25) + q * 0.5) * float2(w, h);
+            float2 origin = floor(center - s * 0.5);
+            int2 ip = int2(clamp(origin + floor(local * s), float2(0.0, 0.0), float2((float)w - 1.0, (float)h - 1.0)));
             float4 c = BgraTexture.Load(int3(ip, 0));
             return float4(c.rgb, 1.0);
         }
@@ -178,7 +184,9 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
     private int _signalIntervalMs = 150;
     private long _lastSignalTimestamp;
 
-    // Dedicated 1:1 native-pixel crop sampler for the experimental native-resolution analyser.
+    // Dedicated 1:1 native-pixel mosaic sampler (2x2 tiles from quadrant centres) for native-resolution analysis.
+    // Tiles are Load()ed from the source frame texture, never from the swap-chain back buffer, so the
+    // player window size has no influence on the measurement.
     private const int ResolutionSampleSize = 512;
     private ID3D11Texture2D? _resolutionSampleTarget;
     private ID3D11RenderTargetView? _resolutionSampleRtv;
@@ -304,7 +312,7 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
         }
     }
 
-    /// <summary>Optional synchronous consumer of 512×512 native-pixel crop frames (native resolution analysis).</summary>
+    /// <summary>Optional synchronous consumer of 512×512 mosaics (2x2 native-pixel tiles) for native-resolution analysis.</summary>
     public IVideoFrameObserver? ResolutionObserver
     {
         get { lock (_gate) return _resolutionObserver; }
@@ -1031,26 +1039,38 @@ public sealed class D3D11VideoPresenter : IVideoFrameSink
         if (!ShouldSampleLocked(ref _lastResolutionTimestamp, _resolutionIntervalMs, now)) return;
 
         var size = ResolutionSampleSize;
-        var crop = Math.Min(size, Math.Min(width, height));
-        var offsetX = (width - crop) / 2;
-        var offsetY = (height - crop) / 2;
+        var half = size / 2;
+        var crop = Math.Min(half, Math.Min(width, height) / 2);
+        if (crop <= 0) return;
         var destination = _resolutionSampleReadBuffer;
         var length = bgra.Length;
-        for (var y = 0; y < size; y++)
+        // 2x2 mosaic of native-pixel tiles at the quadrant centres (mirrors PSCropNv12/PSCropBgra).
+        for (var tile = 0; tile < 4; tile++)
         {
-            var sy = offsetY + (int)((long)y * crop / size);
-            var srcRow = sy * rowPitch;
-            var dstRow = y * size * 4;
-            for (var x = 0; x < size; x++)
+            var tileCol = tile & 1;
+            var tileRow = tile >> 1;
+            var centerX = width * (0.25 + tileCol * 0.5);
+            var centerY = height * (0.25 + tileRow * 0.5);
+            var offsetX = Math.Clamp((int)Math.Floor(centerX - crop * 0.5), 0, Math.Max(0, width - crop));
+            var offsetY = Math.Clamp((int)Math.Floor(centerY - crop * 0.5), 0, Math.Max(0, height - crop));
+            var baseX = tileCol * half;
+            var baseY = tileRow * half;
+            for (var y = 0; y < half; y++)
             {
-                var sx = offsetX + (int)((long)x * crop / size);
-                var src = srcRow + sx * 4;
-                var dst = dstRow + x * 4;
-                if (src + 2 >= length) continue;
-                destination[dst] = bgra[src];
-                destination[dst + 1] = bgra[src + 1];
-                destination[dst + 2] = bgra[src + 2];
-                destination[dst + 3] = 255;
+                var sy = offsetY + (int)((long)y * crop / half);
+                var srcRow = sy * rowPitch;
+                var dstRow = ((baseY + y) * size + baseX) * 4;
+                for (var x = 0; x < half; x++)
+                {
+                    var sx = offsetX + (int)((long)x * crop / half);
+                    var src = srcRow + sx * 4;
+                    var dst = dstRow + x * 4;
+                    if (src + 2 >= length) continue;
+                    destination[dst] = bgra[src];
+                    destination[dst + 1] = bgra[src + 1];
+                    destination[dst + 2] = bgra[src + 2];
+                    destination[dst + 3] = 255;
+                }
             }
         }
 

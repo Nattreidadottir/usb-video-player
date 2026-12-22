@@ -2,46 +2,76 @@ namespace Usb3Video.Core.Analytics;
 
 public sealed record NativeResolutionOptions
 {
-    /// <summary>Analysis raster size (square, resampled from the native-pixel centre crop).</summary>
+    /// <summary>Mosaic raster size fed by the presenter (2x2 tiles of SampleSize/2 native pixels).</summary>
     public int SampleSize { get; init; } = 512;
 
-    /// <summary>Number of recent valid frame error curves averaged together.</summary>
+    /// <summary>Number of recent frame spectra averaged before estimating.</summary>
     public int MaxSpectra { get; init; } = 8;
 
-    /// <summary>Below this normalized reconstruction error at the lowest candidate the scene is too smooth to judge.</summary>
-    public double MinDetailError { get; init; } = 0.06;
+    /// <summary>
+    /// A spectral cliff is accepted when the steepest local roll-off is at least this steep
+    /// (dB per 0.1 normalised frequency). Native / smoothly filtered content stays above it.
+    /// </summary>
+    public double CliffSlopeThreshold { get; init; } = -5.0;
 
-    /// <summary>Candidate i counts as a significant drop when error[i] &lt;= error[i-1] * this.</summary>
-    public double PreviousDropRatio { get; init; } = 0.85;
+    /// <summary>Deviation (dB) below the extrapolated low-frequency trend that marks the cliff onset.</summary>
+    public double OnsetDeviationDb { get; init; } = -2.0;
 
-    /// <summary>Plateau when the improvement to the next candidate is below this fraction of error[i].</summary>
-    public double PlateauRatio { get; init; } = 0.20;
+    /// <summary>Frames with a luma standard deviation below this are treated as flat / no detail.</summary>
+    public double MinLumaStdDev { get; init; } = 2.5;
+
+    /// <summary>Scenes whose high bands sit this far below the low bands are too smooth to judge.</summary>
+    public double MinSpectralContrastDb { get; init; } = 9.0;
 }
 
 /// <summary>
 /// Experimental estimate of the internal (native) rendering resolution of a captured game image.
-/// The analyser takes a centre crop at native output pixel pitch, downsamples it to each candidate
-/// internal resolution with an area filter, upsamples it back with bilinear filtering, and measures
-/// the normalized reconstruction error. Below the true internal resolution the error falls sharply;
-/// once the candidate reaches it the error plateaus (upscaled content lies in a lower-resolution
-/// subspace). Native content keeps improving up to the output resolution.
-/// Limitations: temporal reconstruction (TAAU / FSR / DLSS), checkerboard rendering and soft
-/// native images can hide or blur this elbow, so the result is an "effective resolution" estimate,
-/// not a ground-truth internal render target readout.
+///
+/// Method (spectral cliff detection):
+///  1. The presenter supplies a 2x2 mosaic of 256x256 native-pixel tiles taken 1:1 from the source
+///     frame (independent of the player window size).
+///  2. For each tile the Hann-windowed 1D power spectrum is averaged over rows and columns, then
+///     folded into 40 log-power bands (0.025 normalised-frequency steps, 0..1 = Nyquist). Spectra of
+///     the four tiles and of the last <see cref="NativeResolutionOptions.MaxSpectra"/> frames are averaged.
+///  3. Content rendered at a lower internal height H and scaled to the output height has no real
+///     detail above f = H / outputHeight; its log spectrum rolls off sharply there. Native content
+///     (or content softened by reconstruction filters) decays smoothly. The detector finds the
+///     steepest roll-off; if it is clearly steeper than any native spectrum (CliffSlopeThreshold),
+///     it locates where the spectrum first falls below the extrapolated low-frequency trend
+///     (OnsetDeviationDb) and converts that frequency back to a height, snapped to common
+///     render resolutions.
+///  4. Without a clear cliff the output resolution is reported with "no obvious scaling" and lower
+///     confidence; flat / smooth scenes report "insufficient detail" instead of guessing.
+///
+/// Limitations: temporal reconstruction (TAAU / FSR / DLSS), checkerboard rendering and strong
+/// sharpening can hide or blur the cliff, so this is an "effective resolution" estimate rather
+/// than a ground-truth internal render-target readout. 1800p-class scaling and weak bilinear 1.5x
+/// scaling are intentionally reported conservatively as "no obvious scaling".
 /// </summary>
 public sealed class NativeResolutionAnalyzer
 {
-    private static readonly int[] CommonHeights = { 360, 480, 540, 576, 720, 768, 800, 900, 1050, 1080, 1260, 1440, 1620, 1800, 2160 };
+    public const int BandCount = 40;
+    public const double BandWidth = 1.0 / BandCount; // normalised frequency (1.0 = Nyquist)
+    public const int TileCount = 4;
+
+    private static readonly int[] CleanHeights = { 360, 480, 540, 576, 720, 900, 1080, 1440, 1620, 1800 };
 
     private readonly NativeResolutionOptions _options;
-    private readonly int _n;
-    private readonly double[] _luma;
-    private double[] _ring;
-    private int _curveLength;
+    private readonly int _mosaicN;
+    private readonly int _fftN;
+    private readonly int[] _bitReverse;
+    private readonly double[] _cosTable;
+    private readonly double[] _sinTable;
+    private readonly double[] _window;
+    private readonly double[] _tileLuma;
+    private readonly double[] _re;
+    private readonly double[] _im;
+    private readonly double[] _spec;
+
+    private double[] _ring = Array.Empty<double>();
     private int _ringCount;
     private int _ringIndex;
     private int _invalidFrames;
-    private int _totalFrames;
     private int _lastOutputWidth;
     private int _lastOutputHeight;
     private NativeResolutionReading _current;
@@ -49,9 +79,25 @@ public sealed class NativeResolutionAnalyzer
     public NativeResolutionAnalyzer(NativeResolutionOptions? options = null)
     {
         _options = options ?? new NativeResolutionOptions();
-        _n = Math.Clamp(_options.SampleSize, 32, 1024);
-        _luma = new double[_n * _n];
-        _ring = Array.Empty<double>();
+        _mosaicN = Math.Clamp(_options.SampleSize, 128, 1024);
+        _fftN = LargestPowerOfTwoAtMost(Math.Max(32, _mosaicN / 2));
+        _bitReverse = new int[_fftN];
+        for (var i = 0; i < _fftN; i++) _bitReverse[i] = ReverseBits(i, Log2(_fftN));
+        _cosTable = new double[_fftN / 2];
+        _sinTable = new double[_fftN / 2];
+        for (var i = 0; i < _fftN / 2; i++)
+        {
+            var angle = -2.0 * Math.PI * i / _fftN;
+            _cosTable[i] = Math.Cos(angle);
+            _sinTable[i] = Math.Sin(angle);
+        }
+        _window = new double[_fftN];
+        for (var i = 0; i < _fftN; i++)
+            _window[i] = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / (_fftN - 1));
+        _tileLuma = new double[_fftN * _fftN];
+        _re = new double[_fftN];
+        _im = new double[_fftN];
+        _spec = new double[_fftN / 2 + 1];
         _current = new NativeResolutionReading { IsAnalyzing = true, StateLabel = "分析中…" };
     }
 
@@ -63,13 +109,11 @@ public sealed class NativeResolutionAnalyzer
         _ringCount = 0;
         _ringIndex = 0;
         _invalidFrames = 0;
-        _totalFrames = 0;
         _ring = Array.Empty<double>();
-        _curveLength = 0;
         _current = new NativeResolutionReading { IsAnalyzing = true, StateLabel = "分析中…" };
     }
 
-    /// <summary>Adds one BGRA frame (resampled to the analysis raster) and returns the updated rolling estimate.</summary>
+    /// <summary>Adds one mosaic BGRA frame (2x2 native-pixel tiles) and returns the updated rolling estimate.</summary>
     public NativeResolutionReading ProcessFrame(ReadOnlySpan<byte> bgra, int width, int height, int outputWidth, int outputHeight)
     {
         if (width <= 0 || height <= 0 || outputWidth <= 0 || outputHeight <= 0 || bgra.Length < width * height * 4)
@@ -83,20 +127,17 @@ public sealed class NativeResolutionAnalyzer
             _lastOutputWidth = outputWidth;
             _lastOutputHeight = outputHeight;
         }
-        _totalFrames++;
 
-        ExtractLuma(bgra, width, height);
-        var candidates = BuildCandidates(outputHeight);
-        var m = candidates.Length;
-        var errors = new double[m];
-        for (var i = 0; i < m; i++)
-            errors[i] = ReconstructionError(_luma, _n, candidates[i] / (double)outputHeight);
+        ComputeFrameBands(bgra, width, height, out var profile, out var lumaStdDev);
 
-        // Smooth / low-detail scenes cannot be judged.
-        if (errors[0] < _options.MinDetailError)
+        // Too flat to carry any spectral information at all, or a scene whose mid-band energy has
+        // already collapsed far below its low frequencies (smooth gradients / defocused content): do not guess.
+        // (High bands alone are not used: genuinely upscaled content also has silent high bands.)
+        var contrast = Mean(profile, 1, 3) - Mean(profile, 6, 12);
+        if (lumaStdDev < _options.MinLumaStdDev || contrast > _options.MinSpectralContrastDb)
         {
             _invalidFrames++;
-            if (_validFramesAvailable == 0 && _invalidFrames >= 2)
+            if (_ringCount == 0 && _invalidFrames >= 2)
             {
                 _current = new NativeResolutionReading
                 {
@@ -109,7 +150,7 @@ public sealed class NativeResolutionAnalyzer
                     StateLabel = "细节不足",
                 };
             }
-            else if (_validFramesAvailable == 0)
+            else if (_ringCount == 0)
             {
                 _current = new NativeResolutionReading
                 {
@@ -123,193 +164,333 @@ public sealed class NativeResolutionAnalyzer
             return _current;
         }
 
-        if (_ring.Length != Math.Max(1, _options.MaxSpectra) * m)
+        var capacity = Math.Max(1, _options.MaxSpectra);
+        if (_ring.Length != capacity * BandCount)
         {
             _ringCount = 0;
             _ringIndex = 0;
-            _ring = new double[Math.Max(1, _options.MaxSpectra) * m];
-            _curveLength = m;
+            _ring = new double[capacity * BandCount];
         }
 
-        Array.Copy(errors, 0, _ring, _ringIndex * m, m);
-        _ringIndex = (_ringIndex + 1) % Math.Max(1, _options.MaxSpectra);
-        if (_ringCount < Math.Max(1, _options.MaxSpectra)) _ringCount++;
+        Array.Copy(profile, 0, _ring, _ringIndex * BandCount, BandCount);
+        _ringIndex = (_ringIndex + 1) % capacity;
+        if (_ringCount < capacity) _ringCount++;
 
-        var avg = new double[m];
+        var avg = new double[BandCount];
         for (var s = 0; s < _ringCount; s++)
         {
-            var off = s * m;
-            for (var i = 0; i < m; i++) avg[i] += _ring[off + i];
+            var off = s * BandCount;
+            for (var i = 0; i < BandCount; i++) avg[i] += _ring[off + i];
         }
-        for (var i = 0; i < m; i++) avg[i] /= _ringCount;
+        for (var i = 0; i < BandCount; i++) avg[i] /= _ringCount;
 
-        _current = BuildReading(avg, candidates, outputWidth, outputHeight);
+        _current = BuildReading(avg, outputWidth, outputHeight);
         return _current;
     }
 
-    private int _validFramesAvailable => _ringCount;
-
-    private static int[] BuildCandidates(int outputHeight)
+    private NativeResolutionReading BuildReading(double[] bandDb, int outputWidth, int outputHeight)
     {
-        var list = new List<int>();
-        foreach (var h in CommonHeights)
+        var slopes = BuildSlopes(bandDb);
+        var lo = Math.Max(4, (int)(0.25 / BandWidth));
+        var hi = Math.Min(BandCount - 2, (int)(0.95 / BandWidth) - 1);
+        var jm = lo;
+        for (var j = lo + 1; j <= hi; j++)
+            if (slopes[j] < slopes[jm]) jm = j;
+        var minSlope = slopes[jm];
+
+        var samples = _ringCount;
+        var sampleFactor = Math.Min(1.0, 0.55 + samples * 0.075);
+
+        if (minSlope > _options.CliffSlopeThreshold)
         {
-            if (h < outputHeight) list.Add(h);
+            // No spectral cliff: content keeps detail up to the output Nyquist (or is soft in a native way).
+            var confidence = Math.Clamp((0.50 + 0.05 * Math.Min(1.0, -minSlope / 5.0)) * sampleFactor, 0.25, 0.70);
+            return OutputReading(outputWidth, outputHeight, confidence, samples);
         }
-        if (list.Count == 0 || list[^1] != outputHeight) list.Add(outputHeight);
-        return list.ToArray();
-    }
 
-    private NativeResolutionReading BuildReading(double[] err, int[] candidates, int outputWidth, int outputHeight)
-    {
-        var m = candidates.Length;
-        var chosen = -1;
-        for (var i = 1; i < m - 1; i++)
+        // Low-frequency trend: linear fit over bands 0.15..0.40 (well below typical upscaling cutoffs).
+        var a = Math.Max(2, (int)(0.15 / BandWidth));
+        var b = Math.Max(a + 3, (int)(0.40 / BandWidth));
+        FitLine(bandDb, a, b, out var intercept, out var slope);
+
+        var onset = -1;
+        var upper = Math.Min(jm, BandCount - 2);
+        for (var k = a + 2; k <= upper; k++)
         {
-            var prevDrop = err[i] <= err[i - 1] * _options.PreviousDropRatio;
-            var nextPlateau = (err[i] - err[i + 1]) / Math.Max(err[i], 1e-9) < _options.PlateauRatio;
-            if (prevDrop && nextPlateau)
+            var dev = bandDb[k] - (intercept + slope * CenterFrequency(k));
+            if (dev > _options.OnsetDeviationDb) continue;
+            var nextK = Math.Min(BandCount - 1, k + 1);
+            var nextDev = bandDb[nextK] - (intercept + slope * CenterFrequency(nextK));
+            if (nextDev <= _options.OnsetDeviationDb || k >= jm - 1)
             {
-                chosen = i;
+                onset = k;
                 break;
             }
         }
 
-        var samples = _ringCount;
-        double confidence;
-        int estW, estH;
-        bool isOutput;
-        if (chosen < 0)
+        if (onset < 0)
         {
-            // No elbow before the output resolution: the image keeps improving all the way.
-            isOutput = true;
-            estW = outputWidth;
-            estH = outputHeight;
-            var beforeLast = err[m - 2];
-            confidence = Math.Clamp(0.38 + 0.42 * Math.Min(1.0, beforeLast / 0.55), 0.25, 0.85);
-            confidence *= Math.Min(1.0, 0.55 + samples * 0.075);
-        }
-        else
-        {
-            isOutput = false;
-            estH = candidates[chosen];
-            estW = WidthForHeight(estH, outputWidth, outputHeight);
-            var beforeDrop = (err[chosen - 1] - err[chosen]) / Math.Max(err[chosen - 1], 1e-9);
-            var plateauSlope = (err[chosen] - err[chosen + 1]) / Math.Max(err[chosen], 1e-9);
-            confidence = 0.45 + 0.35 * Math.Min(1.0, beforeDrop / 0.30) + 0.20 * (1.0 - Math.Min(1.0, plateauSlope / 0.15));
-            confidence = Math.Clamp(confidence * Math.Min(1.0, 0.55 + samples * 0.075), 0.2, 0.95);
+            var confidence = Math.Clamp((0.50 + 0.04 * Math.Min(1.0, -minSlope / 6.0)) * sampleFactor, 0.25, 0.70);
+            return OutputReading(outputWidth, outputHeight, confidence, samples);
         }
 
-        var label = isOutput
-            ? $"{outputWidth}×{outputHeight}（未见明显缩放）"
-            : $"≈ {estW}×{estH}";
+        // The -2 dB trend deviation is only reached about one band after the roll-off actually begins
+        // (band integration + slope smoothing), so shift the onset back accordingly.
+        var onsetFrequency = Math.Max(BandWidth, (onset - 1.25) * BandWidth);
+        var rawHeight = onsetFrequency * outputHeight;
+        var estHeight = outputHeight;
+        if (rawHeight < outputHeight * 0.93)
+        {
+            var bestDistance = double.MaxValue;
+            foreach (var h in CleanHeights)
+            {
+                if (h >= outputHeight) continue;
+                var d = Math.Abs(h - rawHeight);
+                if (d < bestDistance)
+                {
+                    bestDistance = d;
+                    estHeight = h;
+                }
+            }
+        }
+
+        if (estHeight == outputHeight)
+        {
+            var confidence = Math.Clamp(0.55 * sampleFactor, 0.25, 0.60);
+            return OutputReading(outputWidth, outputHeight, confidence, samples);
+        }
+
+        // Evidence strength: slope depth and how far the spectrum finally falls below the trend.
+        var endDeviation = 0.0;
+        for (var k = BandCount - 4; k < BandCount; k++)
+            endDeviation += bandDb[k] - (intercept + slope * CenterFrequency(k));
+        endDeviation /= 4.0;
+        var estWidth = WidthForHeight(estHeight, outputWidth, outputHeight);
+        var slopeScore = Math.Min(1.0, Math.Max(0.0, (-minSlope - 5.0) / 12.0));
+        var dropScore = Math.Min(1.0, Math.Max(0.0, (-endDeviation - 8.0) / 20.0));
+        var scaledConfidence = Math.Clamp((0.42 + 0.30 * slopeScore + 0.22 * dropScore) * sampleFactor, 0.2, 0.95);
+
         return new NativeResolutionReading
         {
             IsAnalyzing = false,
             HasEstimate = true,
-            IsInsufficientDetail = false,
-            IsOutputResolution = isOutput,
+            IsOutputResolution = false,
             OutputWidth = outputWidth,
             OutputHeight = outputHeight,
-            EstimatedWidth = estW,
-            EstimatedHeight = estH,
-            Ratio = estH / (double)outputHeight,
-            Confidence = confidence,
+            EstimatedWidth = estWidth,
+            EstimatedHeight = estHeight,
+            Ratio = estHeight / (double)outputHeight,
+            Confidence = scaledConfidence,
             Samples = samples,
-            StateLabel = label,
-            DetailFraction = err[0],
-            CandidateErrors = err,
+            DetailFraction = Math.Clamp(-endDeviation / 55.0, 0, 1),
+            StateLabel = $"≈ {estWidth}×{estHeight}",
         };
     }
 
-    private void ExtractLuma(ReadOnlySpan<byte> bgra, int width, int height)
+    private static NativeResolutionReading OutputReading(int outputWidth, int outputHeight, double confidence, int samples) => new()
     {
-        var n = _n;
-        for (var y = 0; y < n; y++)
+        IsAnalyzing = false,
+        HasEstimate = true,
+        IsOutputResolution = true,
+        OutputWidth = outputWidth,
+        OutputHeight = outputHeight,
+        EstimatedWidth = outputWidth,
+        EstimatedHeight = outputHeight,
+        Ratio = 1.0,
+        Confidence = confidence,
+        Samples = samples,
+        DetailFraction = 0,
+        StateLabel = $"{outputWidth}×{outputHeight}（未见明显缩放）",
+    };
+
+    private static double CenterFrequency(int band) => (band + 0.5) * BandWidth;
+
+    private static void FitLine(double[] values, int start, int endExclusive, out double intercept, out double slope)
+    {
+        double sx = 0, sy = 0, sxx = 0, sxy = 0;
+        var count = Math.Max(1, endExclusive - start);
+        for (var k = start; k < endExclusive; k++)
         {
-            var sy = (int)((long)y * height / n);
-            var row = sy * width * 4;
-            var dst = y * n;
+            var x = CenterFrequency(k);
+            var y = values[k];
+            sx += x; sy += y; sxx += x * x; sxy += x * y;
+        }
+        var denom = count * sxx - sx * sx;
+        slope = Math.Abs(denom) > 1e-12 ? (count * sxy - sx * sy) / denom : 0;
+        intercept = (sy - slope * sx) / count;
+    }
+
+    private static double[] BuildSlopes(double[] bands)
+    {
+        var slopes = new double[BandCount];
+        for (var j = 0; j < BandCount; j++)
+        {
+            var a = Math.Max(0, j - 2);
+            var b = Math.Min(BandCount - 1, j + 2);
+            slopes[j] = (bands[b] - bands[a]) / ((b - a) * BandWidth) * 0.1;
+        }
+        return slopes;
+    }
+
+    private static double Mean(double[] values, int startInclusive, int endInclusive)
+    {
+        var s = 0.0;
+        var n = 0;
+        for (var i = startInclusive; i <= endInclusive && i < values.Length; i++)
+        {
+            s += values[i];
+            n++;
+        }
+        return n > 0 ? s / n : 0;
+    }
+
+    private void ComputeFrameBands(ReadOnlySpan<byte> bgra, int width, int height, out double[] profile, out double lumaStdDev)
+    {
+        profile = new double[BandCount];
+        var tileW = width / 2;
+        var tileH = height / 2;
+        var n = _fftN;
+        double sum = 0, sumSq = 0;
+        long count = 0;
+
+        for (var tile = 0; tile < TileCount; tile++)
+        {
+            var tileCol = tile & 1;
+            var tileRow = tile >> 1;
+            var originX = tileCol * tileW;
+            var originY = tileRow * tileH;
+            // Extract fftN x fftN luma from the tile (tiles are larger than fftN only for tiny mosaics).
+            for (var y = 0; y < n; y++)
+            {
+                var sy = Math.Min(height - 1, originY + y);
+                var rowOffset = sy * width * 4;
+                var dst = y * n;
+                for (var x = 0; x < n; x++)
+                {
+                    var sx = Math.Min(width - 1, originX + x);
+                    var o = rowOffset + sx * 4;
+                    var luma = (29 * bgra[o + 2] + 150 * bgra[o + 1] + 77 * bgra[o] + 128) >> 8;
+                    _tileLuma[dst + x] = luma;
+                    sum += luma;
+                    sumSq += (double)luma * luma;
+                    count++;
+                }
+            }
+
+            Array.Clear(_spec, 0, _spec.Length);
+            // Horizontal spectra (rows).
+            for (var y = 0; y < n; y++)
+            {
+                var row = y * n;
+                for (var x = 0; x < n; x++)
+                {
+                    _re[x] = _tileLuma[row + x] * _window[x];
+                    _im[x] = 0;
+                }
+                Fft();
+                for (var k = 0; k <= n / 2; k++)
+                    _spec[k] += _re[k] * _re[k] + _im[k] * _im[k];
+            }
+            // Vertical spectra (columns).
             for (var x = 0; x < n; x++)
             {
-                var sx = (int)((long)x * width / n);
-                var o = row + sx * 4;
-                _luma[dst + x] = (29 * bgra[o + 2] + 150 * bgra[o + 1] + 77 * bgra[o] + 128) >> 8;
+                for (var y = 0; y < n; y++)
+                {
+                    _re[y] = _tileLuma[y * n + x] * _window[y];
+                    _im[y] = 0;
+                }
+                Fft();
+                for (var k = 0; k <= n / 2; k++)
+                    _spec[k] += _re[k] * _re[k] + _im[k] * _im[k];
+            }
+
+            var binsPerBand = n / 2 * BandWidth;
+            for (var band = 0; band < BandCount; band++)
+            {
+                var kStart = (int)Math.Ceiling(band * binsPerBand - 1e-9);
+                var kEnd = (int)Math.Floor((band + 1) * binsPerBand + 1e-9);
+                kStart = Math.Clamp(kStart, 0, n / 2);
+                kEnd = Math.Clamp(kEnd, kStart, n / 2);
+                var power = 0.0;
+                var used = 0;
+                for (var k = kStart; k <= kEnd; k++)
+                {
+                    power += _spec[k];
+                    used++;
+                }
+                if (used == 0)
+                {
+                    var nearest = Math.Clamp((int)Math.Round((band + 0.5) * binsPerBand), 0, n / 2);
+                    power = _spec[nearest];
+                    used = 1;
+                }
+                profile[band] += 10.0 * Math.Log10(power / Math.Max(1e-12, used) + 1e-12);
+            }
+        }
+
+        for (var band = 0; band < BandCount; band++) profile[band] /= TileCount;
+
+        var mean = count > 0 ? sum / count : 0;
+        var variance = count > 0 ? Math.Max(0, sumSq / count - mean * mean) : 0;
+        lumaStdDev = Math.Sqrt(variance);
+    }
+
+    private void Fft()
+    {
+        var n = _fftN;
+        for (var i = 0; i < n; i++)
+        {
+            var j = _bitReverse[i];
+            if (j <= i) continue;
+            (_re[i], _re[j]) = (_re[j], _re[i]);
+            (_im[i], _im[j]) = (_im[j], _im[i]);
+        }
+        for (var len = 2; len <= n; len <<= 1)
+        {
+            var half = len >> 1;
+            var step = n / len;
+            for (var i = 0; i < n; i += len)
+            {
+                for (var j = 0; j < half; j++)
+                {
+                    var wr = _cosTable[j * step];
+                    var wi = _sinTable[j * step];
+                    var a = i + j;
+                    var b = a + half;
+                    var vr = _re[b] * wr - _im[b] * wi;
+                    var vi = _re[b] * wi + _im[b] * wr;
+                    _re[b] = _re[a] - vr;
+                    _im[b] = _im[a] - vi;
+                    _re[a] += vr;
+                    _im[a] += vi;
+                }
             }
         }
     }
 
-    private static double ReconstructionError(double[] lum, int n, double ratio)
+    private static int LargestPowerOfTwoAtMost(int value)
     {
-        var m = Math.Clamp((int)Math.Round(n * ratio), 2, n);
-        if (m >= n) return 0;
-        var small = new double[m * m];
-        var scale = n / (double)m;
-        var smallMean = 0.0;
-        for (var y = 0; y < m; y++)
-        {
-            var sy0 = y * scale;
-            var sy1 = (y + 1) * scale;
-            var iy0 = Math.Max(0, (int)Math.Floor(sy0));
-            var iy1 = Math.Min(n - 1, (int)Math.Ceiling(sy1) - 1);
-            for (var x = 0; x < m; x++)
-            {
-                var sx0 = x * scale;
-                var sx1 = (x + 1) * scale;
-                var ix0 = Math.Max(0, (int)Math.Floor(sx0));
-                var ix1 = Math.Min(n - 1, (int)Math.Ceiling(sx1) - 1);
-                var sum = 0.0;
-                var wsum = 0.0;
-                for (var yy = iy0; yy <= iy1; yy++)
-                {
-                    var wy = Math.Min(sy1, yy + 1) - Math.Max(sy0, yy);
-                    if (wy <= 0) continue;
-                    var row = yy * n;
-                    for (var xx = ix0; xx <= ix1; xx++)
-                    {
-                        var wx = Math.Min(sx1, xx + 1) - Math.Max(sx0, xx);
-                        if (wx <= 0) continue;
-                        var w = wx * wy;
-                        sum += lum[row + xx] * w;
-                        wsum += w;
-                    }
-                }
-                var v = sum / Math.Max(1e-9, wsum);
-                small[y * m + x] = v;
-                smallMean += v;
-            }
-        }
-        smallMean /= m * m;
+        var p = 1;
+        while (p * 2 <= value) p *= 2;
+        return p;
+    }
 
-        double mean = 0;
-        for (var i = 0; i < lum.Length; i++) mean += lum[i];
-        mean /= lum.Length;
+    private static int Log2(int value)
+    {
+        var bits = 0;
+        while ((1 << bits) < value) bits++;
+        return bits;
+    }
 
-        double mse = 0, variance = 0;
-        for (var y = 0; y < n; y++)
+    private static int ReverseBits(int value, int bits)
+    {
+        var result = 0;
+        for (var i = 0; i < bits; i++)
         {
-            var fy = (y + 0.5) * m / n - 0.5;
-            var y0 = Math.Clamp((int)Math.Floor(fy), 0, m - 1);
-            var y1 = Math.Min(m - 1, y0 + 1);
-            var wy = Math.Clamp(fy - y0, 0, 1);
-            var row = y * n;
-            for (var x = 0; x < n; x++)
-            {
-                var fx = (x + 0.5) * m / n - 0.5;
-                var x0 = Math.Clamp((int)Math.Floor(fx), 0, m - 1);
-                var x1 = Math.Min(m - 1, x0 + 1);
-                var wx = Math.Clamp(fx - x0, 0, 1);
-                var a = small[y0 * m + x0] * (1 - wx) + small[y0 * m + x1] * wx;
-                var b = small[y1 * m + x0] * (1 - wx) + small[y1 * m + x1] * wx;
-                var up = a * (1 - wy) + b * wy;
-                var src = lum[row + x];
-                var d = src - up;
-                mse += d * d;
-                var dv = src - mean;
-                variance += dv * dv;
-            }
+            result = (result << 1) | (value & 1);
+            value >>= 1;
         }
-        return variance <= 1e-9 ? 0 : Math.Sqrt(mse / variance);
+        return result;
     }
 
     private static int WidthForHeight(int height, int outputWidth, int outputHeight)
@@ -324,16 +505,11 @@ public sealed class NativeResolutionAnalyzer
                 case 540: return 960;
                 case 576: return 1024;
                 case 720: return 1280;
-                case 768: return 1366;
-                case 800: return 1280;
                 case 900: return 1600;
-                case 1050: return 1680;
                 case 1080: return 1920;
-                case 1260: return 2240;
                 case 1440: return 2560;
                 case 1620: return 2880;
                 case 1800: return 3200;
-                case 2160: return 3840;
             }
         }
         return (int)Math.Round(height * aspect / 2.0) * 2;

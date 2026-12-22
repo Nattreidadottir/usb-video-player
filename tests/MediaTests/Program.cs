@@ -5,6 +5,8 @@ using Usb3Video.Core.Contracts;
 using Usb3Video.Core.Models;
 using Usb3Video.Core.Services;
 using Usb3Video.Media;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
@@ -92,6 +94,62 @@ try
         Check(cropObserver.Frame is not null && cropObserver.Frame.Any(b => b != 0 && b != 255),
             "native-resolution crop frame contains image data");
         presenter.ResolutionObserver = null;
+    }
+
+    // --- Native-resolution mosaic sampler (GPU path) must be independent of the player window size ---
+    {
+        var cropObserver = new CropFrameObserver();
+        presenter.ResolutionIntervalMs = 100; // property clamps to >= 100 ms
+        presenter.ResolutionObserver = cropObserver;
+
+        var texDesc = new Texture2DDescription
+        {
+            Width = 512, Height = 512, MipLevels = 1, ArraySize = 1,
+            Format = Vortice.DXGI.Format.B8G8R8A8_UNorm, SampleDescription = new SampleDescription(1, 0),
+            Usage = ResourceUsage.Dynamic, BindFlags = BindFlags.ShaderResource, CPUAccessFlags = CpuAccessFlags.Write,
+        };
+        using var source = gfx.Device.CreateTexture2D(texDesc);
+        var pattern = new byte[512 * 512 * 4];
+        for (var y = 0; y < 512; y++)
+            for (var x = 0; x < 512; x++)
+            {
+                var o = (y * 512 + x) * 4;
+                var v = (byte)(((x / 4) * 37 + (y / 4) * 53 + (x < 256 ? 0 : 70) + (y < 256 ? 0 : 140)) & 0xFF);
+                pattern[o] = v; pattern[o + 1] = (byte)(v ^ 0x55); pattern[o + 2] = (byte)(v ^ 0xAA); pattern[o + 3] = 255;
+            }
+        var mapped = gfx.Context.Map(source, 0, MapMode.WriteDiscard, Vortice.Direct3D11.MapFlags.None);
+        unsafe
+        {
+            fixed (byte* srcBase = pattern)
+            {
+                var dstBase = (byte*)mapped.DataPointer;
+                for (var y = 0; y < 512; y++)
+                    Buffer.MemoryCopy(srcBase + (long)y * 512 * 4, dstBase + (long)y * mapped.RowPitch, 512 * 4, 512 * 4);
+            }
+        }
+        gfx.Context.Unmap(source, 0);
+
+        byte[]? SampleAt(int w, int h)
+        {
+            Thread.Sleep(140);
+            SetWindowPos(hwnd, IntPtr.Zero, -10000, -10000, w, h, 0x0004 | 0x0010);
+            cropObserver.Frame = null;
+            // RenderGpu wraps the pointer in a COM wrapper and releases it when done; add a reference so
+            // the test-owned texture survives multiple samples.
+            source.AddRef();
+            var ok = presenter.RenderGpu(source.NativePointer, 0, new VideoFrameInfo(512, 512, FramePixelFormat.Bgra32));
+            Check(ok, $"synthetic GPU frame rendered at window {w}x{h}");
+            return cropObserver.Frame;
+        }
+        var small = SampleAt(320, 180);
+        var medium = SampleAt(960, 540);
+        var large = SampleAt(1600, 900);
+        Check(small is not null && small.Length == 512 * 512 * 4, "GPU crop produces 512x512 mosaic");
+        Check(small is not null && medium is not null && small.AsSpan().SequenceEqual(medium), "GPU crop identical at 320x180 and 960x540 windows");
+        Check(small is not null && large is not null && small.AsSpan().SequenceEqual(large), "GPU crop identical at 320x180 and 1600x900 windows");
+        Check(small is not null && small.Any(b => b != 0 && b != 255), "GPU mosaic contains sampled pixel data");
+        presenter.ResolutionObserver = null;
+        SetWindowPos(hwnd, IntPtr.Zero, -10000, -10000, 960, 540, 0x0004 | 0x0010);
     }
 
     CaptureRuntimeInfo? RunMode(string label, CaptureMode mode, DecoderPreference decoder, FramePixelFormat expectedFormat,
@@ -239,7 +297,7 @@ static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, i
 
 sealed class CropFrameObserver : IVideoFrameObserver
 {
-    public byte[]? Frame { get; private set; }
+    public byte[]? Frame { get; set; }
     public int Width { get; private set; }
     public int Height { get; private set; }
 

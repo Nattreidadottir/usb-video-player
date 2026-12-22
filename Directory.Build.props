@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Deterministic>true</Deterministic>
     <!-- Public beta edition: the frame-rate monitor + HUD is always included. -->
-    <Version>0.2.4-beta</Version>
+    <Version>0.2.5-beta</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>USB Video Player</Product>
     <Company>USB Video Player</Company>

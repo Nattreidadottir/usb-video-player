@@ -98,6 +98,7 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
     private int _resolutionGeneration;
     private int _nativeResetPending;
     private volatile NativeResolutionReading _nativeResolutionReading = new() { IsAnalyzing = true, StateLabel = "分析中…" };
+    private volatile string _lastNativeLogLabel = "";
 
     public PlaybackCoordinator(
         IAppLog log,
@@ -778,7 +779,18 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
                 reading = _nativeResolutionAnalyzer.ProcessFrame(frame, width, height, outputWidth, outputHeight);
             }
             if (reading is not null && generation == Volatile.Read(ref _resolutionGeneration))
+            {
                 _nativeResolutionReading = reading;
+                if (reading.HasEstimate)
+                {
+                    var label = reading.DetailLabel;
+                    if (!string.Equals(label, _lastNativeLogLabel, StringComparison.Ordinal))
+                    {
+                        _lastNativeLogLabel = label;
+                        _log.Info($"原生分辨率估计：{label}（输出 {reading.OutputWidth}×{reading.OutputHeight}）");
+                    }
+                }
+            }
         }
         catch
         {
@@ -794,6 +806,7 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
     {
         Interlocked.Increment(ref _resolutionGeneration);
         Interlocked.Exchange(ref _nativeResetPending, 1);
+        _lastNativeLogLabel = "";
         _nativeResolutionReading = new NativeResolutionReading { IsAnalyzing = true, StateLabel = "分析中…" };
     }
 
