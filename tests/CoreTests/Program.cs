@@ -151,6 +151,23 @@ Check(dirty.Window.Width is null && dirty.Window.Left is null, "partial invalid 
 Check(!new CaptureDeviceInfo { Name = "USB3 Video", IsTestedDevice = true }.IsExperimental, "tested reference device is not experimental");
 Check(new CaptureDeviceInfo { Name = "Other Capture Card", IsTestedDevice = false }.IsExperimental, "other capture devices are marked experimental");
 
+// ---- SignalInfo banner labels ----
+var bannerInfo = new SignalInfo
+{
+    Width = 3840, Height = 2160, FrameRate = 59.94, FormatLabel = "MJPEG",
+    BitrateBitsPerSecond = 5_971_660_800, IsBitrateEstimated = true,
+};
+Equal(bannerInfo.ResolutionLabel, "3840×2160", "signal banner resolution label");
+Equal(bannerInfo.FrameRateLabel, "59.94 fps", "signal banner fractional fps label");
+Equal(bannerInfo.BitrateLabel, "≈ 5.97 Gbps", "signal banner estimated Gbps label");
+Equal(new SignalInfo { Width = 1920, Height = 1080, FrameRate = 60 }.FrameRateLabel, "60 fps", "signal banner integer fps label");
+Equal(SignalInfo.FormatBitrate(150_000_000), "150 Mbps", "bitrate Mbps");
+Equal(SignalInfo.FormatBitrate(750_000), "750 Kbps", "bitrate Kbps");
+Equal(SignalInfo.FormatBitrate(4_000), "4 Kbps", "bitrate integer Kbps");
+Equal(SignalInfo.FormatBitrate(null), "—", "missing bitrate placeholder");
+Equal(SignalInfo.FormatBitrate(0), "—", "zero bitrate placeholder");
+Equal(new SignalInfo().ResolutionLabel, "—", "missing resolution placeholder");
+
 var tempDir = Path.Combine(Path.GetTempPath(), "Usb3VideoCoreTests-" + Guid.NewGuid().ToString("N"));
 try
 {

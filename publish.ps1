@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = '0.2.2-beta',
+    [string]$Version = '0.2.3-beta',
     [switch]$SkipTests,
     [switch]$SkipHardwareTests,
     [switch]$SkipInstaller,
@@ -23,7 +23,7 @@ if (Get-Process UsbVideoPlayer, Usb3VideoPlayer -ErrorAction SilentlyContinue) {
 }
 
 # The frame-rate monitor + HUD is always compiled in (see Directory.Build.props),
-# so there is a single beta edition: USB Video Player 0.2.2-beta.
+# so there is a single beta edition (default version below).
 & $dotnet build (Join-Path $root 'Usb3VideoPlayer.sln') -c Release -v minimal
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

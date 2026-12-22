@@ -37,6 +37,9 @@ public sealed class MediaFoundationCaptureSession : IDisposable
     private volatile bool _firstFrameRaised;
     private long _framesReceived;
     private long _framesRendered;
+    private long _bitrateWindowBytes;
+    private long _bitrateWindowStartTicks;
+    private double _measuredBitsPerSecond;
     private CaptureRuntimeInfo? _runtimeInfo;
     private Exception? _openError;
     private bool _disposed;
@@ -65,6 +68,13 @@ public sealed class MediaFoundationCaptureSession : IDisposable
     public CaptureRuntimeInfo? RuntimeInfo => _runtimeInfo;
     public long FramesReceived => Interlocked.Read(ref _framesReceived);
     public long FramesRendered => Interlocked.Read(ref _framesRendered);
+
+    /// <summary>
+    /// Smoothed data rate of frames delivered by the capture pipeline (bits per second), sampled
+    /// over ~0.5 s windows. For decoded and GPU-buffer sources this is the (uncompressed) frame
+    /// data rate; 0 until the first measurement window completes.
+    /// </summary>
+    public double MeasuredBitsPerSecond => _measuredBitsPerSecond;
 
     public void Start()
     {
@@ -138,6 +148,7 @@ public sealed class MediaFoundationCaptureSession : IDisposable
                 using (sample)
                 {
                     Interlocked.Increment(ref _framesReceived);
+                    RecordBitrate(sample, runtime);
                     var rendered = DeliverSample(sample, runtime, frameInfo);
                     if (rendered) Interlocked.Increment(ref _framesRendered);
                 }
@@ -167,6 +178,46 @@ public sealed class MediaFoundationCaptureSession : IDisposable
                 Faulted?.Invoke(failure);
             }
         }
+    }
+
+    private void RecordBitrate(IMFSample sample, CaptureRuntimeInfo runtime)
+    {
+        try
+        {
+            long bytes;
+            try { bytes = sample.TotalLength; }
+            catch { bytes = 0; }
+            if (bytes <= 0) bytes = EstimateFrameBytes(runtime);
+
+            var now = Stopwatch.GetTimestamp();
+            if (_bitrateWindowStartTicks == 0)
+            {
+                _bitrateWindowStartTicks = now;
+                _bitrateWindowBytes = 0;
+            }
+            _bitrateWindowBytes += bytes;
+            var elapsed = (now - _bitrateWindowStartTicks) / (double)Stopwatch.Frequency;
+            if (elapsed >= 0.5)
+            {
+                double bps = _bitrateWindowBytes * 8.0 / elapsed;
+                _measuredBitsPerSecond = _measuredBitsPerSecond <= 0
+                    ? bps
+                    : _measuredBitsPerSecond * 0.35 + bps * 0.65;
+                _bitrateWindowBytes = 0;
+                _bitrateWindowStartTicks = now;
+            }
+        }
+        catch
+        {
+            // Bitrate is informational only; never disturb capture.
+        }
+    }
+
+    private static long EstimateFrameBytes(CaptureRuntimeInfo runtime)
+    {
+        long pixels = (long)runtime.OutputWidth * runtime.OutputHeight;
+        if (pixels <= 0) return 0;
+        return runtime.FramePixelFormat == FramePixelFormat.Nv12 ? pixels * 3 / 2 : pixels * 4;
     }
 
     private bool DeliverSample(IMFSample sample, CaptureRuntimeInfo runtime, VideoFrameInfo frameInfo)

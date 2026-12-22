@@ -49,6 +49,7 @@ Usb3Video.Core          模型、设置、纯逻辑、契约接口与实时分�
 - 光标位于窗口内时立即隐藏（`Mouse.OverrideCursor=Cursors.None`），移出恢复；打开右键菜单或设置对话框时临时显示。
 - 本地文件直出硬件解码时，VLC 创建的视频子窗口会吞掉真实鼠标输入；`VlcInputPassthrough` 对这些子窗口调用 `EnableWindow(..., false)` 禁用输入命中，使鼠标消息回落到 `VideoHost` 与顶层窗口，同时 VLC 继续正常渲染。
 - 全部功能入口位于右键菜单：状态摘要、最小化/置顶、本地文件播放、采集卡参数（自动选择、设备、分辨率、帧率、视频格式、色彩空间、色彩范围、解码方式、缓冲策略、重新探测）、待机画面设置、始终显示采集画面、软件设置、帧率监测（测试版）、退出。
+- **信号信息提示（`SignalInfoBannerWindow`）**：收到有效信号（首次接入、切换设备/模式/格式、无信号恢复）或开始播放本地文件时，右上角显示 5 秒电视风格信息卡片（淡入 0.12 s、显示后 0.35 s 淡出）。独立透明顶层窗口归属主窗口，点击穿透、不抢焦点，窗口移动/缩放时通过 `SyncGeometry()` 贴合右上角，小窗口下由 `Viewbox` 等比缩小。内容由 `SignalInfo`（Core）描述：视频源类型与名称、分辨率、帧率、格式、码率、色彩/解码方式、是否实验性设备及本地文件时长。采集码率优先采用 `CaptureMode.AverageBitrate`（驱动上报），否则使用 `MediaFoundationCaptureSession.MeasuredBitsPerSecond`（约 0.5 s 窗口的帧数据率）或按帧大小 × 帧率估算，估算值以 `≈` 标示；本地文件按文件大小与时长计算平均码率。事件由 `PlaybackCoordinator.SignalInfoChanged` 在 UI 线程派发，并对 1.2 s 内相同信息去重。
 
 ## 6. 本地视频播放与待机画面
 
@@ -75,7 +76,7 @@ Usb3Video.Core          模型、设置、纯逻辑、契约接口与实时分�
 
 ## 9. 构建与交付
 
-- `Directory.Build.props` 统一版本号（当前 `0.2.2-beta`）、产品名 **USB Video Player**，并始终定义 `FRAME_RATE_BETA`，帧率监测与 HUD 为固定功能。
+- `Directory.Build.props` 统一版本号（当前 `0.2.3-beta`）、产品名 **USB Video Player**，并始终定义 `FRAME_RATE_BETA`，帧率监测与 HUD 为固定功能。
 - `publish.ps1` 执行编译、测试（可选跳过）并生成：
   - 解压即用单文件版：`dist\UsbVideoPlayer.exe`、`dist\UsbVideoPlayer-win-x64-v<版本>.zip`（含 `Assets\`、`libvlc\`、`README.md`、`docs\`、`TEST-BUILD.txt`）；
   - 框架依赖文件夹版：`dist-framework-dependent\UsbVideoPlayer-<版本>\` 与 `dist-framework-dependent\packages\UsbVideoPlayer-framework-dependent-v<版本>.zip`；

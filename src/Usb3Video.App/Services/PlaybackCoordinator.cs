@@ -44,6 +44,8 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
     private string _headline = "正在查找视频输入设备…";
     private string? _detail = "等待 USB 采集卡、摄像机或摄像头接入";
     private string _notice = "";
+    private string? _lastSignalBannerSignature;
+    private DateTime _lastSignalBannerUtc = DateTime.MinValue;
     private string? _gpuName;
     private int _sessionGeneration;
     private int _consecutiveFailures;
@@ -123,6 +125,12 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
     public event Action<double>? DisplayAspectChanged;
     public event Action<string>? SettingsChanged;
     public event Action? StateChanged;
+
+    /// <summary>
+    /// Raised (on the UI dispatcher) when a capture signal becomes active or the video source /
+    /// capture mode changes, carrying the brief info shown in the TV-style top-right banner.
+    /// </summary>
+    public event Action<SignalInfo>? SignalInfoChanged;
 
     AppSettings IPlayerHost.Settings => GetSettingsSnapshot();
     PlaybackStatus IPlayerHost.Status => Status;
@@ -677,6 +685,7 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
     private void OnCaptureSample(ReadOnlySpan<byte> bgra, int width, int height, double timestampSeconds)
     {
         var kick = false;
+        SignalInfo? signalInfo = null;
         lock (_gate)
         {
             if (_disposed || _playbackMode != PlaybackMode.Capture) return;
@@ -688,9 +697,120 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
                 kick = true;
                 var transition = _signalStatus;
                 _log.Info($"信号检测：{previous} → {transition.Presence}（{transition.Reason}）；亮度均值 {transition.MeanLuma:F1}，标准差 {transition.LumaStdDev:F1}，全黑像素占比 {transition.BlackPixelFraction:P1}，空白帧={transition.IsBlankFrame}，采样 {width}×{height}。");
+                if (previous != SignalPresence.Present && _signalStatus.Presence == SignalPresence.Present)
+                    signalInfo = BuildCaptureSignalInfoLocked();
             }
         }
+        if (signalInfo is not null) EmitSignalInfo(signalInfo);
         if (kick) KickWorker();
+    }
+
+    private SignalInfo? BuildCaptureSignalInfoLocked()
+    {
+        var runtime = _runtime ?? _session?.RuntimeInfo;
+        var mode = runtime?.Mode ?? _selectedMode;
+        if (mode is null) return null;
+
+        var transform = ColorResolver.Resolve(mode, _settings.Video.ColorSpace, _settings.Video.ColorRange);
+        var shaderPath = runtime is not null
+            ? runtime.FramePixelFormat == FramePixelFormat.Nv12
+            : mode.Format is VideoFormatKind.Mjpeg or VideoFormatKind.H264 or VideoFormatKind.Hevc or VideoFormatKind.Nv12;
+
+        double? bitrate;
+        bool estimated;
+        if (mode.AverageBitrate is > 0)
+        {
+            bitrate = mode.AverageBitrate.Value;
+            estimated = false;
+        }
+        else
+        {
+            double measured = _session?.MeasuredBitsPerSecond ?? 0;
+            bitrate = measured > 0 ? measured : EstimateRawBitsPerSecond(mode, runtime);
+            estimated = true;
+        }
+
+        return new SignalInfo
+        {
+            SourceKindLabel = "当前视频信号",
+            SourceName = _currentDevice?.Name ?? "",
+            Width = mode.Width,
+            Height = mode.Height,
+            FrameRate = mode.FrameRate,
+            FormatLabel = mode.FormatLabel,
+            BitrateBitsPerSecond = bitrate,
+            IsBitrateEstimated = estimated,
+            ColorSummary = shaderPath ? transform.Summary : "GPU 自动转换",
+            DecoderSummary = runtime?.DecoderName,
+            IsExperimental = _currentDevice is { IsExperimental: true },
+        };
+    }
+
+    private static double? EstimateRawBitsPerSecond(CaptureMode mode, CaptureRuntimeInfo? runtime)
+    {
+        if (!double.IsFinite(mode.FrameRate) || mode.FrameRate <= 0) return null;
+        int width = runtime is { OutputWidth: > 0 } ? runtime.OutputWidth : mode.Width;
+        int height = runtime is { OutputHeight: > 0 } ? runtime.OutputHeight : mode.Height;
+        if (width <= 0 || height <= 0) return null;
+        double bytesPerFrame = runtime?.FramePixelFormat == FramePixelFormat.Bgra32
+            ? (double)width * height * 4
+            : (double)width * height * 1.5;
+        return bytesPerFrame * 8.0 * mode.FrameRate;
+    }
+
+    private static SignalInfo BuildLocalSignalInfo(LocalMediaInfo info)
+    {
+        double? bitrate = null;
+        try
+        {
+            if (info.DurationSeconds > 0.2 && File.Exists(info.FilePath))
+            {
+                long bytes = new FileInfo(info.FilePath).Length;
+                if (bytes > 0) bitrate = bytes * 8.0 / info.DurationSeconds;
+            }
+        }
+        catch
+        {
+            // File size is best-effort metadata only.
+        }
+
+        string format = string.IsNullOrWhiteSpace(info.CodecLabel) ? "本地视频" : info.CodecLabel;
+        string? extra = info.DurationSeconds > 0
+            ? $"时长 {TimeSpan.FromSeconds(info.DurationSeconds):hh\\:mm\\:ss}"
+            : null;
+        return new SignalInfo
+        {
+            SourceKindLabel = "本地文件",
+            SourceName = info.FileName,
+            Width = info.Width,
+            Height = info.Height,
+            FrameRate = info.SourceFrameRate,
+            FormatLabel = format,
+            BitrateBitsPerSecond = bitrate,
+            IsBitrateEstimated = bitrate is not null,
+            ColorSummary = null,
+            DecoderSummary = info.DecoderLabel,
+            ExtraSummary = extra,
+        };
+    }
+
+    private void EmitSignalInfo(SignalInfo info)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            var now = DateTime.UtcNow;
+            if (string.Equals(info.Signature, _lastSignalBannerSignature, StringComparison.Ordinal) &&
+                (now - _lastSignalBannerUtc).TotalMilliseconds < 1200)
+                return;
+            _lastSignalBannerSignature = info.Signature;
+            _lastSignalBannerUtc = now;
+        }
+        _log.Info($"信号信息：{info.SourceKindLabel} {info.SourceName} · {info.ResolutionLabel} · {info.FrameRateLabel} · {info.FormatLabel} · 码率 {info.BitrateLabel}");
+        _dispatch(() =>
+        {
+            if (!_disposed) SignalInfoChanged?.Invoke(info);
+        });
     }
 
     /// <summary>Called synchronously from the presenter's render thread with a 160×90 frame-rate sample.</summary>
@@ -1358,6 +1478,7 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
             _detail = info.FileName;
         }
         _log.Info($"本地文件已打开：{info.FileName}，{info.Width}×{info.Height}，SAR {info.SarNumerator}:{info.SarDenominator}，{info.DecoderLabel}，{info.CodecLabel}。");
+        EmitSignalInfo(BuildLocalSignalInfo(info));
         var presenter = _presenter;
         if (presenter is not null)
         {
@@ -1609,6 +1730,7 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
     {
         bool raiseAspect;
         double aspect;
+        SignalInfo? signalInfo = null;
         lock (_gate)
         {
             if (_disposed || !ReferenceEquals(_session, session)) return;
@@ -1620,9 +1742,12 @@ public sealed class PlaybackCoordinator : IPlayerHost, IStandbyGalleryHost, IDis
             _detail = null;
             raiseAspect = _playbackMode == PlaybackMode.Capture && !_standbyShowing;
             aspect = CaptureDisplayAspectLocked();
+            if (_playbackMode == PlaybackMode.Capture && _signalStatus.Presence == SignalPresence.Present)
+                signalInfo = BuildCaptureSignalInfoLocked();
         }
         _log.Info($"首帧已呈现：{info.Mode.DisplayName}，{info.DecoderName}，输出 {info.FramePixelFormat}。");
         if (raiseAspect) RaiseDisplayAspect(aspect);
+        if (signalInfo is not null) EmitSignalInfo(signalInfo);
         NotifyStateChanged();
     }
 

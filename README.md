@@ -2,7 +2,7 @@
 
 USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用来显示 **USB 采集卡、视频采集盒、摄像机、摄像头** 等视频输入设备的画面并播放其音频。已针对常见 USB 采集卡完成实机验证；其他品牌与型号的采集卡、摄像机作为**实验性功能**支持。软件不依赖浏览器或网页技术，是原生 Windows 桌面程序。
 
-- **当前版本**：`0.2.2-beta`
+- **当前版本**：`0.2.3-beta`
 - **系统要求**：64 位 Windows 10（1903 及以上）或 Windows 11，支持 Direct3D 11 的显卡
 - **图形 / 媒体栈**：C# / .NET 8、WPF（仅窗口与菜单外壳）、Media Foundation、Direct3D 11、WASAPI、LibVLC 3（本地视频与待机视频）
 
@@ -14,6 +14,7 @@ USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用
 | --- | --- |
 | 实时视频输入 | 自动检测并打开采集卡 / 摄像机 / 摄像头，自动选择推荐分辨率、帧率与视频格式 |
 | 无边框纯画面 | 窗口只显示视频画面，没有标题栏、边框或常驻播放控件；画面比例自动匹配并锁定原始宽高比 |
+| 信号信息提示 | 收到信号或切换视频源时，在画面右上角显示 5 秒电视风格的视频信息卡片：分辨率、帧率、码率、格式、色彩与解码方式 |
 | 右键菜单 | 全部操作与设置集中在画面右键菜单：最小化、置顶、设备与采集参数、待机画面、软件设置、帧率监测、退出 |
 | 硬件解码 | 默认优先 GPU 硬件解码（H.264 / HEVC / MJPEG 等），不可用时自动回退软件解码；也可手动选择仅软件解码 |
 | 音频回放 | 采集设备音频经 WASAPI 实时采集并输出到所选播放设备；支持自动匹配或手动选择输入、输出设备、音量与缓冲 |
@@ -84,6 +85,15 @@ USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用
 ```
 本地文件播放时菜单会切换为“退出播放本地文件 / 选择其他本地文件 / 本地播放解码 / 软件设置 / 退出软件”。
 
+### 信号信息提示（右上角，5 秒）
+
+当采集卡收到有效信号（首次接入、切换设备/分辨率/帧率/格式、无信号后恢复），或开始播放本地视频文件时，画面右上角会以电视切换信号源的方式淡入一张信息卡片，5 秒后自动淡出：
+
+- **分辨率与帧率**：如 `3840×2160`、`60 fps`；
+- **格式与码率**：如 `MJPEG · 码率 3.35 Gbps`；驱动未上报平均码率时显示按帧数据率估算的值（以 `≈` 标示）；
+- **补充信息**：色彩空间/范围、解码方式（硬件/软件）；本地文件额外显示时长与平均码率；
+- 信息卡片为点击穿透的半透明叠加层，不抢焦点、不拦截鼠标，窗口移动或缩放时始终贴合右上角。
+
 ---
 
 ## 帧率监测与 HUD（测试版）
@@ -102,13 +112,13 @@ USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用
 
 ## 下载与安装
 
-前往 GitHub Releases 下载最新 `0.2.2-beta`：
+前往 GitHub Releases 下载最新 `0.2.3-beta`：
 
 | 形式 | 文件 | 说明 |
 | --- | --- | --- |
-| 解压即用 | `UsbVideoPlayer-win-x64-v0.2.2-beta.zip` | 解压后直接运行 `UsbVideoPlayer.exe`，无需安装 .NET 或 VLC；请保持同目录的 `libvlc\` 与 `Assets\` 完整 |
-| 安装包 | `UsbVideoPlayer-Setup-v0.2.2-beta.exe` | 中文安装向导，自动检测并按需安装 .NET 8 Desktop Runtime；包含开始菜单/桌面快捷方式 |
-| 文件夹版 | `UsbVideoPlayer-0.2.2-beta\` 或对应 zip | 框架依赖版，体积较小；需要系统已安装 64 位 .NET 8 Desktop Runtime |
+| 解压即用 | `UsbVideoPlayer-win-x64-v0.2.3-beta.zip` | 解压后直接运行 `UsbVideoPlayer.exe`，无需安装 .NET 或 VLC；请保持同目录的 `libvlc\` 与 `Assets\` 完整 |
+| 安装包 | `UsbVideoPlayer-Setup-v0.2.3-beta.exe` | 中文安装向导，自动检测并按需安装 .NET 8 Desktop Runtime；包含开始菜单/桌面快捷方式 |
+| 文件夹版 | `UsbVideoPlayer-0.2.3-beta\` 或对应 zip | 框架依赖版，体积较小；需要系统已安装 64 位 .NET 8 Desktop Runtime |
 
 > 本软件未做代码签名，首次运行可能出现 Windows SmartScreen 提示，请选择“更多信息 → 仍要运行”。请不要删除 `libvlc\win-x64\plugins\plugins.dat`，它是 LibVLC 插件索引缓存，可避免首次本地播放时长时间扫描插件。
 
@@ -133,7 +143,7 @@ USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用
 
 ```powershell
 # 编译 + 测试 + 生成单文件版/文件夹版（有 Inno Setup 时一并生成安装包）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1 -Version 0.2.2-beta
+powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1 -Version 0.2.3-beta
 
 # 仅编译并运行单元测试（跳过真实硬件测试）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipHardwareTests
@@ -151,6 +161,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipHardwareTes
 - “无信号”是依据采集画面（严格全黑或无帧）判断，不是 HDMI 协议层探测；游戏暂停黑屏/纯色加载画面可能触发待机，可勾选“始终显示采集画面（不进入待机）”或调整 `standby.blankThresholdSeconds`。
 - 本地视频使用 LibVLC 播放；硬件直出时蓝色缩放拉柄叠加层会被画面覆盖，但右键菜单、拖动与等比缩放仍可用，退出本地播放后恢复。
 - 帧率监测为软件估算，无法测量高于采集帧率的帧率；静止画面不更新统计。
+- 信号信息提示中的“码率”优先采用驱动上报的平均码率；驱动未上报时为解码后帧数据率的估算值（以 `≈` 标示），不等同于压缩码流码率。
 - 尚未实现单实例唤醒；未做代码签名；混合 DPI / 多显示器仅完成常规场景验证。
 
 ---

@@ -63,6 +63,7 @@ try
     Check(frameRates.Contains(60) && frameRates.Contains(30) && frameRates.Contains(50), "30/50/60 fps detected");
     Check(frameRates.Contains(120) && frameRates.Any(f => Math.Abs(f - 240) < 0.1), "120/240 fps detected");
     var recommended = ModeSelection.ChooseRecommended(probe.Modes);
+    Console.WriteLine("  native average bitrate (recommended): " + (recommended.AverageBitrate?.ToString() ?? "not reported"));
     Check(recommended.Key == "3840x2160@60:Mjpeg", "recommended mode is 3840x2160@60 MJPEG", recommended.Key);
     Check(recommended.DetectedColorSpace == ColorSpaceKind.Bt709 && recommended.DetectedColorRange == ColorRangeKind.Full, "recommended mode carries detected BT.709/full colour metadata", $"{recommended.DetectedColorSpace}/{recommended.DetectedColorRange}");
 

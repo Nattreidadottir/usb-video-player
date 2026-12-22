@@ -205,9 +205,11 @@ public static class MediaFoundationDeviceCatalog
         var format = MapFormat(subtype);
         var matrix = TryGetUInt32(type, MediaTypeAttributeKeys.YuvMatrix);
         var range = TryGetUInt32(type, MediaTypeAttributeKeys.VideoNominalRange);
+        var avgBitrate = TryGetUInt32(type, MediaTypeAttributeKeys.AvgBitrate);
 
         return new CaptureMode
         {
+            AverageBitrate = avgBitrate is > 0 ? avgBitrate.Value : null,
             NativeIndex = index,
             Width = (int)width,
             Height = (int)height,

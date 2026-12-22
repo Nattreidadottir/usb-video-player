@@ -50,6 +50,9 @@ public sealed record CaptureMode
     public ColorSpaceKind DetectedColorSpace { get; init; } = ColorSpaceKind.Bt709;
     public ColorRangeKind DetectedColorRange { get; init; } = ColorRangeKind.Limited;
 
+    /// <summary>Optional driver-reported average bitrate in bits per second (usually absent for UVC).</summary>
+    public long? AverageBitrate { get; init; }
+
     [JsonIgnore]
     public double FrameRate => FrameRateDenominator > 0
         ? FrameRateNumerator / (double)FrameRateDenominator

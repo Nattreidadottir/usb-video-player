@@ -64,6 +64,7 @@ public partial class MainWindow : Window
     private IntPtr _dragHwnd;
     private int _hoverEdge;
     private long _lastMenuRequestTick;
+    private SignalInfoBannerWindow? _signalInfoBanner;
 #if FRAME_RATE_BETA
     private PerformanceOverlayWindow? _performanceOverlay;
 #endif
@@ -109,6 +110,7 @@ public partial class MainWindow : Window
         {
             if (WindowState == WindowState.Normal) RefreshCursorForCurrentPointer();
             else OnMainDeactivated();
+            _signalInfoBanner?.SyncGeometry();
             RefreshPerformanceOverlay();
         };
     }
@@ -175,6 +177,7 @@ public partial class MainWindow : Window
             _coordinator.DisplayAspectChanged += OnDisplayAspectChanged;
             _coordinator.SettingsChanged += OnSettingsChanged;
             _coordinator.StateChanged += OnCoordinatorStateChanged;
+            _coordinator.SignalInfoChanged += OnSignalInfoChanged;
             _eventsHooked = true;
 
             // Kick probing / audio setup on the coordinator worker before creating the D3D11
@@ -234,11 +237,14 @@ public partial class MainWindow : Window
             _coordinator.DisplayAspectChanged -= OnDisplayAspectChanged;
             _coordinator.SettingsChanged -= OnSettingsChanged;
             _coordinator.StateChanged -= OnCoordinatorStateChanged;
+            _coordinator.SignalInfoChanged -= OnSignalInfoChanged;
         _eventsHooked = false;
         }
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;
 
+        _signalInfoBanner?.Shutdown();
+        _signalInfoBanner = null;
 #if FRAME_RATE_BETA
         _performanceOverlay?.Shutdown();
         _performanceOverlay = null;
@@ -258,6 +264,7 @@ public partial class MainWindow : Window
         if (!_ready || _applyingBounds) return;
         SyncPresenterSize();
         _coordinator.EnsureLocalInputPassthrough();
+        _signalInfoBanner?.SyncGeometry();
         RefreshPerformanceOverlay();
 #if FRAME_RATE_BETA
         _performanceOverlay?.SyncGeometry();
@@ -687,6 +694,25 @@ public partial class MainWindow : Window
         }
         // State changes feed the menu; aspect changes arrive through DisplayAspectChanged.
         RefreshPerformanceOverlay();
+    }
+
+    private void OnSignalInfoChanged(SignalInfo info)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => OnSignalInfoChanged(info));
+            return;
+        }
+        if (!_ready || _openingSettings) return;
+        try
+        {
+            _signalInfoBanner ??= new SignalInfoBannerWindow(this);
+            _signalInfoBanner.ShowInfo(info);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("显示信号信息提示失败：" + ex.Message);
+        }
     }
 
     private void RefreshPerformanceOverlay()
