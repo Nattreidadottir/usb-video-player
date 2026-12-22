@@ -38,11 +38,11 @@ public enum AudioBufferProfile
 public sealed class VideoSettings
 {
     /// <summary>
-    /// Empty = automatically prefer the tested capture card named “USB3 Video”, then any
-    /// external USB video device. Other capture cards / cameras are supported experimentally.
+    /// Empty = automatically select an external USB video input (built-in webcams last).
+    /// Other capture cards / cameras are supported experimentally.
     /// </summary>
     public string DeviceSymbolicLink { get; set; } = "";
-    public string DeviceName { get; set; } = "USB3 Video";
+    public string DeviceName { get; set; } = "";
 
     /// <summary>Empty = recommended mode selected automatically for the connected card.</summary>
     public string ModeKey { get; set; } = "";
@@ -180,7 +180,7 @@ public sealed class AppSettings
         FrameRate ??= new FrameRateMonitorSettings();
 
         Video.DeviceSymbolicLink ??= "";
-        Video.DeviceName ??= "USB3 Video";
+        Video.DeviceName ??= "";
         Video.ModeKey ??= "";
         if (!Enum.IsDefined(Video.ColorSpace)) Video.ColorSpace = ColorSpacePreference.Auto;
         if (!Enum.IsDefined(Video.ColorRange)) Video.ColorRange = ColorRangePreference.Auto;

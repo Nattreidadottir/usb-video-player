@@ -870,7 +870,7 @@ public partial class MainWindow : Window
             if (current is not null)
                 panel.Children.Add(InfoLine(current.DisplayName, Hex("#DDE5F2"), new Thickness(0, 3, 0, 0)));
             if (status.DeviceIsExperimental)
-                panel.Children.Add(InfoLine("设备  非推荐设备，属于实验性支持（未经过实机验证）", Hex("#E7C58E")));
+                panel.Children.Add(InfoLine("设备  该设备为实验性支持（尚未实机验证）", Hex("#E7C58E")));
             if (status.IsStandbyShowing)
             {
                 panel.Children.Add(InfoLine("待机  采集卡无信号 · 正在显示待机画面" +
@@ -930,18 +930,18 @@ public partial class MainWindow : Window
                 string.Equals(device.StableId, selectedDevice.StableId, StringComparison.OrdinalIgnoreCase);
             var captured = device;
             var item = MakeItem(
-                device.Name + (device.IsPreferredName ? "（推荐）" : "（实验性）"),
+                device.Name + (device.IsTestedDevice ? "（已测试）" : "（实验性）"),
                 true,
                 isCurrent,
                 () => _coordinator.SelectDevice(captured));
             if (device.IsExperimental)
-                item.ToolTip = "其他品牌/型号的采集卡、摄像机或摄像头为实验性支持，尚未实机验证；如遇异常请在“设备”中切回推荐设备。";
+                item.ToolTip = "标注“实验性”的设备尚未实机验证；如遇异常请在“设备”中切换其他视频输入设备。";
             deviceMenu.Items.Add(item);
         }
         if (devices.Any(d => d.IsExperimental))
         {
             deviceMenu.Items.Add(MakeSeparator());
-            deviceMenu.Items.Add(MakeItem("非 USB3 Video 设备为实验性支持（未实机验证）", false, false, null, enabled: false));
+            deviceMenu.Items.Add(MakeItem("标注“实验性”的设备尚未实机验证，如遇异常请切换其他设备", false, false, null, enabled: false));
         }
         capture.Items.Add(deviceMenu);
 

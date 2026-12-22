@@ -57,20 +57,21 @@ public static class MediaFoundationDeviceCatalog
             try { link = device.GetString(CaptureDeviceAttributeKeys.SourceTypeVidcapSymbolicLink) ?? ""; } catch { }
             if (string.IsNullOrWhiteSpace(name)) name = "USB 视频采集设备";
             var isUsb = link.Contains("usb#", StringComparison.OrdinalIgnoreCase);
-            var preferred = name.Contains("USB3 Video", StringComparison.OrdinalIgnoreCase);
+            // "USB3 Video" is only the product name of one reference card, not a brand requirement;
+            // it is flagged as the tested reference for labelling only and is not auto-preferred.
+            var tested = name.Contains("USB3 Video", StringComparison.OrdinalIgnoreCase);
             result.Add(new CaptureDeviceInfo
             {
                 Name = name.Trim(),
                 SymbolicLink = link.Trim(),
                 IsUsb = isUsb,
-                IsPreferredName = preferred,
+                IsTestedDevice = tested,
             });
         }
         return result
             .GroupBy(d => d.StableId, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
-            .OrderByDescending(d => d.IsPreferredName)
-            .ThenBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
 
@@ -91,8 +92,9 @@ public static class MediaFoundationDeviceCatalog
             }
         }
 
-        return devices.FirstOrDefault(d => d.IsPreferredName)
-            ?? devices.FirstOrDefault(d => d.IsUsb && !LooksLikeBuiltInWebcam(d.Name))
+        // Default: any external USB video input (built-in webcams last). Never prefer a device
+        // because of its product name, since capture-card brands and models vary per user.
+        return devices.FirstOrDefault(d => d.IsUsb && !LooksLikeBuiltInWebcam(d.Name))
             ?? devices.FirstOrDefault(d => d.IsUsb)
             ?? devices.FirstOrDefault();
     }

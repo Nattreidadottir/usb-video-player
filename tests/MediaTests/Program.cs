@@ -25,12 +25,27 @@ try
     using var mfLease = MediaFoundationRuntime.Acquire();
     var devices = MediaFoundationDeviceCatalog.EnumerateDevices();
     Check(devices.Count > 0, "enumerates at least one video capture device");
-    var device = devices.FirstOrDefault(d => d.IsPreferredName) ?? devices.First();
-    Check(device.Name.Contains("USB3 Video"), "prefers USB3 Video", device.Name);
-    Check(devices.All(d => d.IsExperimental == !d.IsPreferredName), "non-preferred video devices are marked experimental");
+    // Default selection must not depend on any specific product name ("USB3 Video" is just one
+    // reference card's device name): it chooses an external USB video input instead.
+    var syntheticNonUsbTested = new[]
+    {
+        new CaptureDeviceInfo { Name = "USB3 Video", SymbolicLink = "pci#ven_0001", IsUsb = false, IsTestedDevice = true },
+        new CaptureDeviceInfo { Name = "Generic USB Capture", SymbolicLink = "usb#vid_0002", IsUsb = true, IsTestedDevice = false },
+    };
+    var syntheticPick = MediaFoundationDeviceCatalog.PickDevice(syntheticNonUsbTested, new VideoSettings());
+    Check(syntheticPick?.Name == "Generic USB Capture", "default selection chooses external USB input, not a tested product name", syntheticPick?.Name);
+    var syntheticWithWebcam = new[]
+    {
+        new CaptureDeviceInfo { Name = "Integrated Webcam", SymbolicLink = "usb#vid_0003", IsUsb = true, IsTestedDevice = false },
+        new CaptureDeviceInfo { Name = "HDMI Capture", SymbolicLink = "usb#vid_0004", IsUsb = true, IsTestedDevice = false },
+    };
+    var webcamPick = MediaFoundationDeviceCatalog.PickDevice(syntheticWithWebcam, new VideoSettings());
+    Check(webcamPick?.Name == "HDMI Capture", "default selection skips a built-in webcam when another USB video input exists", webcamPick?.Name);
+
     var autoPicked = MediaFoundationDeviceCatalog.PickDevice(devices, new VideoSettings());
-    Check(autoPicked is not null && (devices.Any(d => d.IsPreferredName) ? autoPicked.IsPreferredName : autoPicked.IsUsb),
-        "automatic device pick prefers the tested card, then external USB input", autoPicked?.Name);
+    Check(autoPicked is not null && autoPicked.IsUsb, "automatic device pick chooses an external USB video input", autoPicked?.Name);
+    Check(devices.All(d => d.IsExperimental == !d.IsTestedDevice), "devices other than the tested reference are marked experimental");
+    var device = autoPicked ?? devices.First();
     log.Info("device=" + device.Name);
 
     var probe = MediaFoundationDeviceCatalog.ProbeModes(device, log);

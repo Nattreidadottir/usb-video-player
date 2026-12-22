@@ -6,11 +6,11 @@ public sealed record CaptureDeviceInfo
     public string SymbolicLink { get; init; } = "";
     public bool IsUsb { get; init; }
 
-    /// <summary>True for the tested capture card ("USB3 Video"), which is auto-preferred.</summary>
-    public bool IsPreferredName { get; init; }
+    /// <summary>True for the tested reference card (its product name is "USB3 Video"), used only for labelling.</summary>
+    public bool IsTestedDevice { get; init; }
 
-    /// <summary>Other brands/models are usable but marked experimental until verified on hardware.</summary>
-    public bool IsExperimental => !IsPreferredName;
+    /// <summary>Devices other than the tested reference are usable but marked experimental until verified on hardware.</summary>
+    public bool IsExperimental => !IsTestedDevice;
 
     public string StableId => !string.IsNullOrWhiteSpace(SymbolicLink) ? SymbolicLink : Name;
 }

@@ -228,7 +228,7 @@
                                       SelectedValuePath="Value" Margin="0,8,0,0" />
                         </Grid>
                         <TextBlock Style="{StaticResource NoteStyle}"
-                                   Text="音频通过 WASAPI 从视频输入设备的音频端点实时采集，重采样后送至所选输出设备。“自动匹配”优先选用经测试的采集卡音频；其他品牌采集卡、摄像机的音频输入可在此手动选择（实验性支持）。" />
+                                   Text="音频通过 WASAPI 从视频输入设备的音频端点实时采集，重采样后送至所选输出设备。“自动匹配”会优先匹配 USB 采集卡、摄像机的音频端点；其他设备的音频输入可在此手动选择（实验性支持）。" />
                     </StackPanel>
                 </Border>
 

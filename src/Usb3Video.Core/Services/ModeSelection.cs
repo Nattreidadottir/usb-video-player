@@ -21,7 +21,7 @@ public static class ModeSelection
     /// <summary>
     /// Sensible default: 16:9 if the card offers it, highest pixel resolution, frame rate closest to 60
     /// (preferring values not above 60), then the most bandwidth-friendly format (MJPEG first).
-    /// For the connected USB3 Video card this resolves to 3840×2160 · 60 fps · MJPEG.
+    /// For a typical USB capture card this resolves to 3840×2160 · 60 fps · MJPEG.
     /// </summary>
     public static CaptureMode ChooseRecommended(IReadOnlyList<CaptureMode> modes)
     {

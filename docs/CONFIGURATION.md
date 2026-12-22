@@ -15,7 +15,7 @@
   "schemaVersion": 1,
   "video": {
     "deviceSymbolicLink": "",
-    "deviceName": "USB3 Video",
+    "deviceName": "",
     "modeKey": "",
     "colorSpace": "Auto",
     "colorRange": "Auto",
@@ -60,8 +60,8 @@
 
 | 字段 | 类型 / 取值 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `deviceSymbolicLink` | string | `""` | 采集设备实例符号链接。空 = 自动（优先名称含 `USB3 Video` 的设备，其次 USB 视频设备）。来自“采集卡参数 → 设备”选择；重新插拔后路径变化时会回退按 `deviceName` 匹配 |
-| `deviceName` | string | `"USB3 Video"` | 可读设备名；符号链接失效后的回退匹配 |
+| `deviceSymbolicLink` | string | `""` | 采集设备实例符号链接。空 = 自动（默认采集 USB 外接视频设备，优先排除内置摄像头；无 USB 外接设备时取首个设备）。来自“采集卡参数 → 设备”选择；重新插拔后路径变化时会回退按 `deviceName` 匹配 |
+| `deviceName` | string | `""` | 可读设备名；符号链接失效后的回退匹配 |
 | `modeKey` | string | `""` | 采集模式稳定键：`<宽>x<高>@<帧率>:<VideoFormatKind>`，例：`3840x2160@60:Mjpeg`。空 = 自动推荐；若保存的模式在重新探测后不存在，自动回退到推荐模式但不改文件 |
 | `colorSpace` | `"Auto"` / `"Bt709"` / `"Bt601"` / `"Bt2020"` | `"Auto"` | NV12 着色器的色彩矩阵。Auto 使用模式元数据里驱动上报的 `MF_MT_YUV_MATRIX`；未知时回退 BT.709。仅对 MJPEG/H.264/HEVC/原生 NV12 生效 |
 | `colorRange` | `"Auto"` / `"Limited"` / `"Full"` | `"Auto"` | 同上，使用 `MF_MT_VIDEO_NOMINAL_RANGE`；未知时回退有限范围。仅 NV12 着色器路径生效 |

@@ -148,8 +148,8 @@ Equal(dirty.Audio.Volume, 1.0, "volume clamped/normalized");
 Equal(dirty.Audio.InputDeviceId, "", "null audio input device id normalized");
 Equal(dirty.Video.Decoder, DecoderPreference.Auto, "invalid enum reset");
 Check(dirty.Window.Width is null && dirty.Window.Left is null, "partial invalid bounds cleared");
-Check(!new CaptureDeviceInfo { Name = "USB3 Video", IsPreferredName = true }.IsExperimental, "tested USB3 Video device is not experimental");
-Check(new CaptureDeviceInfo { Name = "Other Capture Card", IsPreferredName = false }.IsExperimental, "other capture devices are marked experimental");
+Check(!new CaptureDeviceInfo { Name = "USB3 Video", IsTestedDevice = true }.IsExperimental, "tested reference device is not experimental");
+Check(new CaptureDeviceInfo { Name = "Other Capture Card", IsTestedDevice = false }.IsExperimental, "other capture devices are marked experimental");
 
 var tempDir = Path.Combine(Path.GetTempPath(), "Usb3VideoCoreTests-" + Guid.NewGuid().ToString("N"));
 try
