@@ -177,6 +177,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipHardwareTes
 
 ---
 
+## 关于 AI 编程
+
+本项目由作者借助 AI 编程工具完成开发与发布：代码、文档与 Release 说明由 AI 生成或经 AI 修订，作者负责提出需求、实机验证与最终审核。AI 生成内容可能存在疏漏，使用前请自行评估；发现问题欢迎提交 Issue。
+
 ## 开源许可
 
 - 本项目源码以 **GNU General Public License v3.0** 发布，详见 [LICENSE](LICENSE)。
