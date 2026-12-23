@@ -2,7 +2,7 @@
 
 USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用来显示 **USB 采集卡、视频采集盒、摄像机、摄像头** 等视频输入设备的画面并播放其音频。已针对常见 USB 采集卡完成实机验证；其他品牌与型号的采集卡、摄像机作为**实验性功能**支持。软件不依赖浏览器或网页技术，是原生 Windows 桌面程序。
 
-- **当前版本**：`0.2.5-beta`
+- **当前版本**：`v0.2.5-beta`（标签 `v0.2.5-beta`，见 [Releases](https://github.com/Nattreidadottir/usb-video-player/releases)）
 - **系统要求**：64 位 Windows 10（1903 及以上）或 Windows 11，支持 Direct3D 11 的显卡
 - **图形 / 媒体栈**：C# / .NET 8、WPF（仅窗口与菜单外壳）、Media Foundation、Direct3D 11、WASAPI、LibVLC 3（本地视频与待机视频）
 
@@ -122,7 +122,7 @@ USB Video Player 是一款轻量的 Windows 无边框实时视频播放器，用
 
 ## 下载与安装
 
-前往 GitHub Releases 下载最新 `0.2.5-beta`：
+前往 GitHub Releases 下载最新 `v0.2.5-beta`：
 
 | 形式 | 文件 | 说明 |
 | --- | --- | --- |
